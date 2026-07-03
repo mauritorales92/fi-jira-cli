@@ -37,11 +37,10 @@ automáticamente (script `prepare`). Si tu entorno tiene una política de
 setups corporativos), el build simplemente no se dispara solo — corré `npm run
 build` a mano una vez y volvé a intentar `npm link`.
 
-**Directamente desde git** (sin clonar a mano), una vez que el repo tenga un
-remote:
+**Directamente desde git** (sin clonar a mano):
 
 ```bash
-npm install -g git+<URL-DEL-REPO-INTERNO>
+npm install -g git+https://github.com/mauritorales92/fi-jira-cli.git
 ```
 
 npm clona, instala dependencias y corre `prepare` (que compila) solo.
@@ -245,6 +244,20 @@ cp -r .claude/skills/jira-context /ruta/al/otro-proyecto/.claude/skills/jira-con
 
 y commiteá `.claude/skills/jira-context/` en ese proyecto.
 
+### Sin clonar este repo (directo desde GitHub)
+
+Si no tenés este repo clonado en la máquina donde querés instalar la skill,
+la traés directo desde GitHub con un solo comando:
+
+```bash
+git clone --depth 1 https://github.com/mauritorales92/fi-jira-cli.git /tmp/fi-jira-cli-skill && \
+  cp -r /tmp/fi-jira-cli-skill/.claude/skills/jira-context ~/.claude/skills/jira-context && \
+  rm -rf /tmp/fi-jira-cli-skill
+```
+
+Cambiá el destino (`~/.claude/skills/jira-context`) por la ruta de un
+proyecto puntual si preferís la Opción B en vez de la personal.
+
 ### Verificar que funciona
 
 Abrí Claude Code en el proyecto donde instalaste la skill — tiene que ser una
@@ -344,8 +357,6 @@ npm run format      # prettier --write
 npm test            # node --test (build + suite completa)
 npm run build       # compila src/ a dist/
 ```
-
-El historial de versiones está en [CHANGELOG.md](CHANGELOG.md).
 
 ## Seguridad
 
