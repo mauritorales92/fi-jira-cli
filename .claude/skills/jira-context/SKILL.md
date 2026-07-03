@@ -28,8 +28,8 @@ Cuando el usuario mencione una key de Jira (patrón `[A-Z][A-Z0-9]+-\d+`, ej.
 
 ## Editar un ticket
 
-`fi-jira edit <KEY> [--summary "..."] [--description "..."]` actualiza el
-resumen y/o la descripción de un ticket. Reglas:
+`fi-jira edit <KEY> [--summary "..."] [--description "..."] [--attach archivo]
+[--replace-all]` actualiza el resumen y/o la descripción de un ticket. Reglas:
 
 - Corré este comando **solo cuando el usuario lo pida explícitamente**
   (ej. "actualizá el resumen de WQM-136 a X", "cambiá la descripción de este
