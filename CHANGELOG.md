@@ -7,9 +7,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [1.0.0] - 2026-07-02
 
-Primera versión estable. Cubre el alcance de v1 definido en `PLANIFICACION.md`
-§1: lectura de tickets de Jira Cloud, autenticación por API token, y la
-integración con Claude Code como skill.
+Primera versión estable: lectura de tickets de Jira Cloud, autenticación por
+API token, y la integración con Claude Code como skill.
 
 ### Agregado
 
@@ -41,7 +40,7 @@ integración con Claude Code como skill.
   de un ticket automáticamente cuando se lo menciona en una tarea de
   desarrollo.
 
-### Fuera de alcance (a propósito, ver `PLANIFICACION.md` §1)
+### Fuera de alcance (a propósito)
 
 - Crear o editar tickets — el CLI es de solo lectura.
 - Jira Server/Data Center — solo Jira Cloud.

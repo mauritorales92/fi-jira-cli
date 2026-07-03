@@ -85,10 +85,10 @@ describe('adfToMarkdown', () => {
     assert.match(md, /\[link]\(https:\/\/example\.com\)/);
   });
 
-  test('bug real de Fase 3: un mark sobre texto con espacio al borde no rompe el delimitador', () => {
-    // Reproduce el caso encontrado contra un ticket real: un nodo de texto con
+  test('un mark sobre texto con espacio al borde no rompe el delimitador', () => {
+    // Reproduce un caso encontrado contra un ticket real: un nodo de texto con
     // espacio inicial marcado en negrita daba 'usuario** "x"**' (Markdown inválido,
-    // CommonMark no abre ** pegado a un espacio). Ver Fase 3 en PLANIFICACION.md.
+    // CommonMark no abre ** pegado a un espacio).
     const doc = {
       type: 'doc',
       content: [
@@ -391,7 +391,7 @@ describe('adfToMarkdown', () => {
   });
 
   test('descripción realista de un ticket (heading + bulletList + panel + codeBlock + marks)', () => {
-    // Estructura modelada sobre la que se validó en la Fase 3 contra un ticket real.
+    // Estructura modelada sobre la que se validó contra un ticket real.
     const doc = {
       version: 1,
       type: 'doc',

@@ -18,8 +18,8 @@ Cloud** (no Jira Server/Data Center).
 
 ## Instalación
 
-Se distribuye como repo git interno, no por un registry propio (ver la
-justificación en la Fase 8 de `PLANIFICACION.md`). Dos formas de instalarlo:
+Se distribuye como repo git interno, no por un registry propio. Dos formas de
+instalarlo:
 
 **Clonando el repo** (para desarrollo, o si ya lo tenés local):
 
@@ -302,9 +302,7 @@ npm test            # node --test (build + suite completa)
 npm run build       # compila src/ a dist/
 ```
 
-El plan de desarrollo completo, las decisiones técnicas y los detalles de cada
-fase están en [PLANIFICACION.md](PLANIFICACION.md). El historial de versiones
-está en [CHANGELOG.md](CHANGELOG.md).
+El historial de versiones está en [CHANGELOG.md](CHANGELOG.md).
 
 ## Seguridad
 
