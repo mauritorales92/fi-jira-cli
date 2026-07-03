@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { adfToMarkdown } from './adf.js';
+import { adfToMarkdown, textToAdf } from './adf.js';
 
 describe('adfToMarkdown', () => {
   test('input inválido devuelve string vacío', () => {
@@ -472,5 +472,230 @@ describe('adfToMarkdown', () => {
     };
     assert.doesNotThrow(() => adfToMarkdown(malformed));
     assert.equal(adfToMarkdown(malformed), '');
+  });
+});
+
+describe('textToAdf', () => {
+  test('un párrafo simple', () => {
+    const doc = textToAdf('hola mundo');
+    assert.deepEqual(doc, {
+      type: 'doc',
+      version: 1,
+      content: [
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'hola mundo' }],
+        },
+      ],
+    });
+  });
+
+  test('línea en blanco separa párrafos', () => {
+    const doc = textToAdf('primero\n\nsegundo');
+    assert.equal(doc.content.length, 2);
+    assert.equal(doc.content[0]?.type, 'paragraph');
+    assert.equal(doc.content[1]?.type, 'paragraph');
+  });
+
+  test('salto de línea simple se convierte en hardBreak', () => {
+    const doc = textToAdf('línea 1\nlínea 2');
+    assert.equal(doc.content.length, 1);
+    const [paragraph] = doc.content;
+    assert.ok(paragraph);
+    assert.deepEqual(paragraph.content, [
+      { type: 'text', text: 'línea 1' },
+      { type: 'hardBreak' },
+      { type: 'text', text: 'línea 2' },
+    ]);
+  });
+
+  test('normaliza \\r\\n a \\n', () => {
+    const doc = textToAdf('uno\r\n\r\ndos');
+    assert.equal(doc.content.length, 2);
+  });
+
+  test('descarta párrafos vacíos o solo con espacios', () => {
+    const doc = textToAdf('uno\n\n   \n\ndos');
+    assert.equal(doc.content.length, 2);
+  });
+
+  test('roundtrip con adfToMarkdown', () => {
+    assert.equal(adfToMarkdown(textToAdf('a\n\nb')), 'a\n\nb');
+  });
+});
+
+describe('textToAdf con conservación de media', () => {
+  const originalWithMedia = () => ({
+    type: 'doc',
+    version: 1,
+    content: [
+      {
+        type: 'paragraph',
+        content: [{ type: 'text', text: 'texto viejo' }],
+      },
+      {
+        type: 'mediaSingle',
+        attrs: { layout: 'align-start' },
+        content: [
+          {
+            type: 'media',
+            attrs: { type: 'file', id: 'aaa-111', alt: 'captura.png' },
+          },
+        ],
+      },
+      {
+        type: 'mediaSingle',
+        attrs: { layout: 'align-start' },
+        content: [
+          {
+            type: 'media',
+            attrs: { type: 'file', id: 'bbb-222', alt: 'ticket.png' },
+          },
+        ],
+      },
+    ],
+  });
+
+  test('media no referenciado en el texto nuevo se conserva al final', () => {
+    const doc = textToAdf('texto nuevo', originalWithMedia());
+    assert.equal(doc.content.length, 3);
+    assert.equal(doc.content[0]?.type, 'paragraph');
+    assert.equal(doc.content[1]?.type, 'mediaSingle');
+    assert.equal(doc.content[2]?.type, 'mediaSingle');
+    // El nodo original se conserva intacto (mismo id de adjunto).
+    assert.equal(doc.content[1]?.content?.[0]?.attrs?.id, 'aaa-111');
+    assert.equal(doc.content[2]?.content?.[0]?.attrs?.id, 'bbb-222');
+  });
+
+  test('una línea "📎 _nombre_" posiciona el media original en ese lugar', () => {
+    const doc = textToAdf(
+      'antes\n\n📎 _ticket.png_\n\ndespués',
+      originalWithMedia(),
+    );
+    assert.equal(doc.content[0]?.type, 'paragraph');
+    assert.equal(doc.content[1]?.type, 'mediaSingle');
+    assert.equal(doc.content[1]?.content?.[0]?.attrs?.id, 'bbb-222');
+    assert.equal(doc.content[2]?.type, 'paragraph');
+    // El no referenciado (captura.png) igual se conserva, al final.
+    assert.equal(doc.content[3]?.content?.[0]?.attrs?.id, 'aaa-111');
+  });
+
+  test('el placeholder también funciona sin los guiones de itálica', () => {
+    const doc = textToAdf('📎 captura.png', originalWithMedia());
+    assert.equal(doc.content[0]?.type, 'mediaSingle');
+    assert.equal(doc.content[0]?.content?.[0]?.attrs?.id, 'aaa-111');
+  });
+
+  test('placeholder en medio de un párrafo multilínea divide el párrafo', () => {
+    const doc = textToAdf(
+      'línea 1\n📎 captura.png\nlínea 2',
+      originalWithMedia(),
+    );
+    assert.equal(doc.content[0]?.type, 'paragraph');
+    assert.equal(doc.content[1]?.type, 'mediaSingle');
+    assert.equal(doc.content[2]?.type, 'paragraph');
+  });
+
+  test('placeholder sin match se trata como texto normal', () => {
+    const doc = textToAdf('📎 _inexistente.png_', originalWithMedia());
+    assert.equal(doc.content[0]?.type, 'paragraph');
+    // Y los media reales quedan igual, al final.
+    assert.equal(doc.content[1]?.type, 'mediaSingle');
+    assert.equal(doc.content[2]?.type, 'mediaSingle');
+  });
+
+  test('rescata media anidado (ej. dentro de una tabla que se descarta)', () => {
+    const original = {
+      type: 'doc',
+      version: 1,
+      content: [
+        {
+          type: 'table',
+          content: [
+            {
+              type: 'tableRow',
+              content: [
+                {
+                  type: 'tableCell',
+                  content: [
+                    {
+                      type: 'mediaSingle',
+                      content: [
+                        { type: 'media', attrs: { id: 'x1', alt: 'foto.png' } },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const doc = textToAdf('nuevo', original);
+    assert.equal(doc.content.length, 2);
+    assert.equal(doc.content[1]?.type, 'mediaSingle');
+    assert.equal(doc.content[1]?.content?.[0]?.attrs?.id, 'x1');
+  });
+
+  test('alts duplicados se asignan en orden de aparición', () => {
+    const original = {
+      type: 'doc',
+      version: 1,
+      content: [
+        {
+          type: 'mediaSingle',
+          content: [{ type: 'media', attrs: { id: '1', alt: 'a.png' } }],
+        },
+        {
+          type: 'mediaSingle',
+          content: [{ type: 'media', attrs: { id: '2', alt: 'a.png' } }],
+        },
+      ],
+    };
+    const doc = textToAdf('📎 a.png\n\n📎 a.png', original);
+    assert.equal(doc.content[0]?.content?.[0]?.attrs?.id, '1');
+    assert.equal(doc.content[1]?.content?.[0]?.attrs?.id, '2');
+  });
+
+  test('media sin alt usa el label "archivo adjunto" (igual que get)', () => {
+    const original = {
+      type: 'doc',
+      version: 1,
+      content: [
+        {
+          type: 'mediaSingle',
+          content: [{ type: 'media', attrs: { id: 'z9' } }],
+        },
+      ],
+    };
+    const doc = textToAdf('📎 _archivo adjunto_', original);
+    assert.equal(doc.content.length, 1);
+    assert.equal(doc.content[0]?.type, 'mediaSingle');
+  });
+
+  test('mediaGroup también se conserva', () => {
+    const original = {
+      type: 'doc',
+      version: 1,
+      content: [
+        {
+          type: 'mediaGroup',
+          content: [{ type: 'media', attrs: { id: 'g1', alt: 'doc.pdf' } }],
+        },
+      ],
+    };
+    const doc = textToAdf('nuevo texto', original);
+    assert.equal(doc.content.length, 2);
+    assert.equal(doc.content[1]?.type, 'mediaGroup');
+  });
+
+  test('descripción original sin media se comporta igual que sin segundo argumento', () => {
+    const original = {
+      type: 'doc',
+      version: 1,
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }],
+    };
+    assert.deepEqual(textToAdf('a\n\nb', original), textToAdf('a\n\nb'));
   });
 });

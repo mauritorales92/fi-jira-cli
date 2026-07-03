@@ -157,6 +157,122 @@ function renderNode(node: AdfNode): string {
   }
 }
 
+export interface AdfDoc {
+  type: 'doc';
+  version: 1;
+  content: AdfNode[];
+}
+
+// Línea que referencia un adjunto embebido, con la misma forma en que lo
+// imprime adfToMarkdown ("📎 _nombre_"), con o sin los guiones de itálica.
+const MEDIA_PLACEHOLDER = /^📎\s*_?(.+?)_?$/u;
+
+interface MediaBlock {
+  node: AdfNode;
+  label: string;
+}
+
+function findFirstMedia(node: AdfNode): AdfNode | undefined {
+  if (node.type === 'media' || node.type === 'mediaInline') return node;
+  for (const child of node.content ?? []) {
+    const found = findFirstMedia(child);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+// Junta los bloques de adjuntos (mediaSingle/mediaGroup) de un ADF, en orden
+// de aparición y a cualquier profundidad (una imagen dentro de una tabla
+// también se rescata). El label replica el placeholder de adfToMarkdown para
+// que la salida de `get` sirva como referencia al editar.
+function collectMediaBlocks(
+  nodes: AdfNode[] | undefined,
+  out: MediaBlock[],
+): void {
+  if (!Array.isArray(nodes)) return;
+  for (const node of nodes) {
+    if (!node || typeof node !== 'object') continue;
+    if (node.type === 'mediaSingle' || node.type === 'mediaGroup') {
+      const media = findFirstMedia(node);
+      const alt = typeof media?.attrs?.alt === 'string' ? media.attrs.alt : '';
+      out.push({ node, label: alt || 'archivo adjunto' });
+      continue;
+    }
+    collectMediaBlocks(node.content, out);
+  }
+}
+
+// Conversión inversa mínima: texto plano → ADF. Cada línea en blanco separa
+// párrafos; los saltos de línea simples dentro de un párrafo se preservan
+// como hardBreak. No soporta Markdown ni ningún otro formato enriquecido.
+//
+// Si se pasa `preserveMediaFrom` (la descripción ADF vigente del ticket), los
+// adjuntos/imágenes embebidos se conservan en vez de perderse: una línea
+// "📎 nombre-del-archivo" en el texto (tal como la imprime `fi-jira get`)
+// posiciona el bloque original en ese lugar, y los bloques no referenciados
+// se agregan al final del documento.
+export function textToAdf(text: string, preserveMediaFrom?: unknown): AdfDoc {
+  const mediaBlocks: MediaBlock[] = [];
+  if (
+    preserveMediaFrom &&
+    typeof preserveMediaFrom === 'object' &&
+    Array.isArray((preserveMediaFrom as AdfNode).content)
+  ) {
+    collectMediaBlocks((preserveMediaFrom as AdfNode).content, mediaBlocks);
+  }
+
+  const usedBlocks = new Set<number>();
+  const content: AdfNode[] = [];
+  let pendingLines: string[] = [];
+
+  const flushParagraph = (): void => {
+    if (pendingLines.length === 0) return;
+    content.push({
+      type: 'paragraph',
+      content: pendingLines.flatMap((line, index) => {
+        const nodes: AdfNode[] = index > 0 ? [{ type: 'hardBreak' }] : [];
+        if (line.length > 0) nodes.push({ type: 'text', text: line });
+        return nodes;
+      }),
+    });
+    pendingLines = [];
+  };
+
+  const paragraphs = text
+    .replace(/\r\n/g, '\n')
+    .split(/\n{2,}/)
+    .map((paragraph) => paragraph.trim())
+    .filter((paragraph) => paragraph.length > 0);
+
+  for (const paragraph of paragraphs) {
+    for (const line of paragraph.split('\n')) {
+      const label = MEDIA_PLACEHOLDER.exec(line.trim())?.[1];
+      const blockIndex =
+        label === undefined
+          ? -1
+          : mediaBlocks.findIndex(
+              (block, index) => !usedBlocks.has(index) && block.label === label,
+            );
+      const block = blockIndex >= 0 ? mediaBlocks[blockIndex] : undefined;
+      if (block) {
+        flushParagraph();
+        usedBlocks.add(blockIndex);
+        content.push(block.node);
+      } else {
+        pendingLines.push(line);
+      }
+    }
+    flushParagraph();
+  }
+
+  // Los adjuntos que el texto nuevo no referenció se conservan igual, al final.
+  mediaBlocks.forEach((block, index) => {
+    if (!usedBlocks.has(index)) content.push(block.node);
+  });
+
+  return { type: 'doc', version: 1, content };
+}
+
 // Conversión ADF → Markdown; nodos desconocidos degradan a su texto interno sin romper.
 export function adfToMarkdown(doc: unknown): string {
   if (

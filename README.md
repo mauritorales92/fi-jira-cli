@@ -7,8 +7,10 @@ de desarrollo se menciona un ticket (ej. `WQM-136`), el agente ejecuta este CLI 
 obtiene el contexto automáticamente, sin que el usuario tenga que copiar/pegar la
 descripción a mano.
 
-Es de **solo lectura**: no crea ni edita tickets. Solo funciona contra **Jira
-Cloud** (no Jira Server/Data Center).
+Además de leer, puede **editar el resumen y la descripción** de un ticket
+(`fi-jira edit`) cuando se lo pide explícitamente — nunca crea, transiciona ni
+borra tickets. Solo funciona contra **Jira Cloud** (no Jira Server/Data
+Center).
 
 ## Requisitos
 
@@ -129,6 +131,37 @@ fi-jira get WQM-136 --format json
 }
 ```
 
+### Editar un ticket
+
+```bash
+fi-jira edit WQM-136 --summary "Nuevo título"
+fi-jira edit WQM-136 --description "Detalle actualizado"
+fi-jira edit WQM-136 --summary "Nuevo título" --description "Detalle actualizado"
+```
+
+Hace falta pasar al menos una de las dos opciones. El resumen tiene que ser
+una sola línea; la descripción se manda como texto plano (los párrafos se
+separan con una línea en blanco, sin soporte de Markdown).
+
+**⚠️ `--description` reemplaza el texto de la descripción existente** y su
+formato enriquecido (tablas, paneles, colores, etc.) — eso se pierde sin
+posibilidad de deshacerlo desde el CLI. Los **archivos adjuntos e imágenes
+embebidos, en cambio, se conservan**: por defecto quedan al final de la
+descripción nueva, o podés posicionarlos incluyendo en el texto una línea
+`📎 nombre-del-archivo` (tal como los muestra `fi-jira get`):
+
+```bash
+fi-jira edit WQM-136 --description "Pasos reproducidos en POS T1:
+
+📎 captura.png
+
+El ticket digital llega con la hora atrasada."
+```
+
+Para reemplazar absolutamente todo, adjuntos incluidos, usá `--replace-all`.
+Si el ticket tiene otro contenido que valga la pena conservar, revisalo antes
+con `fi-jira get WQM-136`.
+
 ### Otros comandos
 
 ```bash
@@ -140,6 +173,7 @@ fi-jira auth login [--token <token>]      # guarda el API token (prompt oculto, 
 fi-jira auth status                       # verifica las credenciales configuradas
 
 fi-jira get <KEY> [--format markdown|json]
+fi-jira edit <KEY> [--summary <texto>] [--description <texto>] [--replace-all]
 ```
 
 Ayuda de cualquier comando: `fi-jira <comando> --help` (ej. `fi-jira get --help`).
@@ -148,7 +182,7 @@ Ayuda de cualquier comando: `fi-jira <comando> --help` (ej. `fi-jira get --help`
 
 | Flag | Descripción |
 |---|---|
-| `-q`, `--quiet` | Suprime mensajes informativos (confirmaciones de `config set`/`auth login`/`auth status`). Nunca suprime errores ni la salida de datos de `get`/`config get`/`config list`. |
+| `-q`, `--quiet` | Suprime mensajes informativos (confirmaciones de `config set`/`auth login`/`auth status`/`edit`). Nunca suprime errores ni la salida de datos de `get`/`config get`/`config list`. |
 | `-h`, `--help` | Ayuda del comando. |
 | `-V`, `--version` | Versión del CLI. |
 
@@ -242,9 +276,9 @@ proyectos.
 |---|---|
 | `0` | OK |
 | `1` | Error genérico / inesperado |
-| `2` | Uso inválido (argumento/opción/formato incorrecto, configuración faltante o corrupta) |
+| `2` | Uso inválido (argumento/opción/formato incorrecto, configuración faltante o corrupta, o Jira rechazó los datos de `edit` con 400) |
 | `3` | Credenciales inválidas o expiradas |
-| `4` | Ticket no encontrado o sin permiso para verlo |
+| `4` | Ticket no encontrado o sin permiso para verlo/editarlo |
 | `5` | Error de red o timeout |
 
 Los errores propios del CLI (config/credenciales, validación, respuestas de
@@ -276,6 +310,15 @@ es el token, no el ticket.
 **`auth status`/`auth login` fallan con "no encontrado" (exit code 2) y el token es correcto**
 Revisá la URL configurada: `fi-jira config get site`. Un site mal escrito da 404
 en vez de un error de autenticación.
+
+**`edit` falla con "Jira rechazó los datos enviados (400)..." (exit code 2)**
+Algún campo no cumple lo que espera Jira — el caso más común es un `--summary`
+con salto de línea (tiene que ser una sola línea). El mensaje de error suele
+incluir el detalle que devuelve Jira sobre qué campo rechazó.
+
+**`edit` falla con "Sin permiso (403)..." (exit code 4)**
+Tu usuario no tiene permiso de edición sobre ese ticket/proyecto en Jira,
+aunque sí pueda verlo con `get`. Consultá a un administrador de Jira.
 
 **El archivo de configuración o de credenciales quedó corrupto**
 Los mensajes de error (`...tiene un JSON inválido...`) indican la ruta exacta del

@@ -5,6 +5,42 @@ Todas las versiones notables de este proyecto se documentan en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/),
 y este proyecto sigue [Semantic Versioning](https://semver.org/lang/es/).
 
+## [1.1.0] - 2026-07-03
+
+Primera operación de escritura del CLI: editar resumen y/o descripción de un
+ticket.
+
+### Agregado
+
+- `fi-jira edit <KEY> [--summary <texto>] [--description <texto>]
+  [--replace-all]`: actualiza el resumen y/o la descripción de un ticket vía
+  `PUT /rest/api/3/issue/{key}`. Requiere al menos una de las dos opciones;
+  el resumen debe ser una sola línea; la descripción se manda como texto
+  plano y **reemplaza** el texto y formato existentes, pero **conserva los
+  adjuntos/imágenes embebidos**: quedan al final, o donde el texto nuevo
+  tenga una línea `📎 nombre-del-archivo` (como los muestra `get`). Con
+  `--replace-all` se reemplaza todo, adjuntos incluidos.
+- `textToAdf()` en `src/lib/adf.ts`: conversión mínima de texto plano a
+  documento ADF (párrafos separados por línea en blanco, saltos de línea
+  simples como `hardBreak`), con conservación y reposicionamiento opcional
+  de los bloques de media (`mediaSingle`/`mediaGroup`) de un ADF original,
+  incluso anidados (ej. dentro de una tabla).
+- Soporte de método/body/manejo de `204 No Content` en el cliente HTTP interno
+  (`src/lib/jira-client.ts`), y mapeo del status `400` a exit code `2` con el
+  detalle del error que devuelve Jira cuando está disponible.
+- Ejemplo de `edit` agregado a la skill de Claude Code
+  (`.claude/skills/jira-context/`), con la regla de solo editarse cuando el
+  usuario lo pide explícitamente y de confirmar el texto antes de correrlo.
+- Tests: `textToAdf` (incluida la conservación/reposicionamiento de media),
+  `editIssue` (204/400/404, body enviado) y validación de `edit` a nivel de
+  comando (sin flags, key inválida, summary/description vacíos,
+  `--replace-all` sin `--description`).
+
+### Cambiado
+
+- README.md y SECURITY.md ya no afirman que el CLI es de solo lectura: ahora
+  documentan la única operación de escritura (`edit`) y sus límites.
+
 ## [1.0.0] - 2026-07-02
 
 Primera versión estable: lectura de tickets de Jira Cloud, autenticación por

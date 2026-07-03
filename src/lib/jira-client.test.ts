@@ -3,6 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { describe, test } from 'node:test';
 import {
+  editIssue,
   getIssue,
   getMyself,
   JiraApiError,
@@ -45,6 +46,15 @@ function respondJson(
 ): void {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
+}
+
+function readBody(req: http.IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (chunk) => (raw += chunk));
+    req.on('end', () => resolve(raw));
+    req.on('error', reject);
+  });
 }
 
 describe('jira-client', () => {
@@ -205,6 +215,81 @@ describe('jira-client', () => {
           (err: unknown) => {
             assert.ok(err instanceof JiraNetworkError);
             assert.match(err.message, /Tiempo de espera agotado/);
+            return true;
+          },
+        );
+      },
+    );
+  });
+
+  test('editIssue: 204 envía PUT con el body correcto y resuelve sin valor', async () => {
+    await withMockServer(
+      async (req, res) => {
+        assert.equal(req.method, 'PUT');
+        assert.equal(req.url, '/rest/api/3/issue/WQM-1');
+        assert.match(req.headers.authorization ?? '', /^Basic /);
+        assert.equal(req.headers['content-type'], 'application/json');
+        const body = JSON.parse(await readBody(req));
+        assert.deepEqual(body, { fields: { summary: 'Nuevo' } });
+        res.writeHead(204);
+        res.end();
+      },
+      async (settings) => {
+        const result = await editIssue(settings, 'WQM-1', {
+          summary: 'Nuevo',
+        });
+        assert.equal(result, undefined);
+      },
+    );
+  });
+
+  test('editIssue: envía la descripción como documento ADF', async () => {
+    await withMockServer(
+      async (req, res) => {
+        const body = JSON.parse(await readBody(req)) as {
+          fields: { description: { type: string; version: number } };
+        };
+        assert.equal(body.fields.description.type, 'doc');
+        assert.equal(body.fields.description.version, 1);
+        res.writeHead(204);
+        res.end();
+      },
+      async (settings) => {
+        await editIssue(settings, 'WQM-1', {
+          description: { type: 'doc', version: 1, content: [] },
+        });
+      },
+    );
+  });
+
+  test('editIssue: 400 lanza JiraApiError con status 400', async () => {
+    await withMockServer(
+      (_req, res) =>
+        respondJson(res, 400, { errors: { summary: 'no puede tener saltos' } }),
+      async (settings) => {
+        await assert.rejects(
+          editIssue(settings, 'WQM-1', { summary: 'x' }),
+          (err: unknown) => {
+            assert.ok(err instanceof JiraApiError);
+            assert.equal(err.status, 400);
+            assert.match(err.message, /rechazó los datos/);
+            assert.match(err.message, /no puede tener saltos/);
+            return true;
+          },
+        );
+      },
+    );
+  });
+
+  test('editIssue: 404 lanza JiraApiError con status 404', async () => {
+    await withMockServer(
+      (_req, res) => respondJson(res, 404, {}),
+      async (settings) => {
+        await assert.rejects(
+          editIssue(settings, 'WQM-1', { summary: 'x' }),
+          (err: unknown) => {
+            assert.ok(err instanceof JiraApiError);
+            assert.equal(err.status, 404);
             return true;
           },
         );

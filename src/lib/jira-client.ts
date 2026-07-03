@@ -32,6 +32,8 @@ function describeErrorStatus(
   retryAfterSeconds?: number,
 ): string {
   switch (status) {
+    case 400:
+      return 'Jira rechazó los datos enviados (400). Revisá el contenido de los campos.';
     case 401:
       return 'Credenciales inválidas (401). El API token puede ser incorrecto o haber expirado.';
     case 403:
@@ -47,6 +49,25 @@ function describeErrorStatus(
   }
 }
 
+async function describeErrorBody(response: Response): Promise<string> {
+  try {
+    const body = (await response.clone().json()) as {
+      errorMessages?: unknown;
+      errors?: Record<string, unknown>;
+    };
+    if (Array.isArray(body.errorMessages) && body.errorMessages[0]) {
+      return String(body.errorMessages[0]);
+    }
+    if (body.errors && typeof body.errors === 'object') {
+      const [firstDetail] = Object.values(body.errors);
+      if (firstDetail) return String(firstDetail);
+    }
+  } catch {
+    // El body puede no ser JSON o venir vacío; se ignora y se usa el mensaje genérico.
+  }
+  return '';
+}
+
 function parseRetryAfterSeconds(response: Response): number | undefined {
   const header = response.headers.get('retry-after');
   if (!header) return undefined;
@@ -54,11 +75,18 @@ function parseRetryAfterSeconds(response: Response): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+interface JiraFetchOptions {
+  method?: string;
+  body?: unknown;
+  timeoutMs?: number;
+}
+
 async function jiraFetch(
   settings: JiraSettings,
   path: string,
-  timeoutMs: number = REQUEST_TIMEOUT_MS,
+  options: JiraFetchOptions = {},
 ): Promise<unknown> {
+  const { method = 'GET', body, timeoutMs = REQUEST_TIMEOUT_MS } = options;
   const url = `${settings.site}${path}`;
   const auth = Buffer.from(`${settings.email}:${settings.apiToken}`).toString(
     'base64',
@@ -67,10 +95,13 @@ async function jiraFetch(
   let response: Response;
   try {
     response = await fetch(url, {
+      method,
       headers: {
         Authorization: `Basic ${auth}`,
         Accept: 'application/json',
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
@@ -86,12 +117,16 @@ async function jiraFetch(
 
   if (!response.ok) {
     const retryAfterSeconds = parseRetryAfterSeconds(response);
+    const detail = await describeErrorBody(response);
+    const message = describeErrorStatus(response.status, retryAfterSeconds);
     throw new JiraApiError(
       response.status,
-      describeErrorStatus(response.status, retryAfterSeconds),
+      detail ? `${message} ${detail}` : message,
       retryAfterSeconds,
     );
   }
+
+  if (response.status === 204) return undefined;
 
   return response.json();
 }
@@ -106,11 +141,9 @@ export async function getMyself(
   settings: JiraSettings,
   timeoutMs?: number,
 ): Promise<JiraUser> {
-  return (await jiraFetch(
-    settings,
-    '/rest/api/3/myself',
+  return (await jiraFetch(settings, '/rest/api/3/myself', {
     timeoutMs,
-  )) as JiraUser;
+  })) as JiraUser;
 }
 
 export interface JiraIssueFields {
@@ -149,6 +182,24 @@ export async function getIssue(
   return (await jiraFetch(
     settings,
     `/rest/api/3/issue/${encodeURIComponent(key)}?${query.toString()}`,
-    timeoutMs,
+    { timeoutMs },
   )) as JiraIssue;
+}
+
+export interface JiraEditFields {
+  summary?: string;
+  description?: unknown;
+}
+
+export async function editIssue(
+  settings: JiraSettings,
+  key: string,
+  fields: JiraEditFields,
+  timeoutMs?: number,
+): Promise<void> {
+  await jiraFetch(settings, `/rest/api/3/issue/${encodeURIComponent(key)}`, {
+    method: 'PUT',
+    body: { fields },
+    timeoutMs,
+  });
 }

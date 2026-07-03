@@ -1,6 +1,6 @@
 {
   "name": "fi-jira-cli",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "CLI para obtener el contexto de tickets de Jira Cloud, pensado para integrarse con skills de desarrollo.",
   "private": true,
   "license": "UNLICENSED",

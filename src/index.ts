@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { Command, CommanderError } from 'commander';
 import { registerAuthCommand } from './commands/auth.js';
 import { registerConfigCommand } from './commands/config.js';
+import { registerEditCommand } from './commands/edit.js';
 import { registerGetCommand } from './commands/get.js';
 import { printError, red } from './lib/output.js';
 
@@ -14,7 +15,7 @@ const program = new Command();
 program
   .name('fi-jira')
   .description(
-    'Obtiene el contexto de un ticket de Jira Cloud (resumen, descripción, estado)',
+    'Obtiene el contexto de un ticket de Jira Cloud (resumen, descripción, estado) y edita resumen/descripción',
   )
   .version(packageJson.version)
   .option(
@@ -33,9 +34,11 @@ Ejemplos:
   $ fi-jira auth login
   $ fi-jira get WQM-136
   $ fi-jira get WQM-136 --format json
+  $ fi-jira edit WQM-136 --summary "Nuevo título"
 
 Ayuda de un subcomando específico:
   $ fi-jira get --help
+  $ fi-jira edit --help
   $ fi-jira auth --help
   $ fi-jira config --help`,
   )
@@ -49,6 +52,7 @@ Ayuda de un subcomando específico:
 registerConfigCommand(program);
 registerAuthCommand(program);
 registerGetCommand(program);
+registerEditCommand(program);
 
 program.parseAsync(process.argv).catch((error: unknown) => {
   if (error instanceof CommanderError) {
