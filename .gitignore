@@ -1,0 +1,31 @@
+# compiled output
+/dist
+*.tsbuildinfo
+
+# dependencies
+/node_modules
+
+# logs
+logs
+*.log
+npm-debug.log*
+
+# OS
+.DS_Store
+
+# IDEs and editors
+/.idea
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+
+# fi-jira local/test config (real config lives in ~/.config/fi-jira)
+*.local.json
+credentials.json
+
+# env
+*.env
+!example.env
+
+# coverage
+/coverage

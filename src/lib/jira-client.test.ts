@@ -1,0 +1,214 @@
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { describe, test } from 'node:test';
+import {
+  getIssue,
+  getMyself,
+  JiraApiError,
+  JiraNetworkError,
+  type JiraSettings,
+} from './jira-client.js';
+
+/**
+ * Levanta un servidor HTTP real en un puerto libre, corre `run` contra él con
+ * un JiraSettings apuntando a ese puerto, y lo apaga al terminar. Se prefiere
+ * un servidor real (en vez de mockear `fetch`) para ejercitar el comportamiento
+ * real de headers/timeout/conexión que usa jira-client.
+ */
+async function withMockServer(
+  handler: http.RequestListener,
+  run: (settings: JiraSettings) => Promise<void>,
+): Promise<void> {
+  const server = http.createServer(handler);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const settings: JiraSettings = {
+      site: `http://127.0.0.1:${port}`,
+      email: 'test@example.com',
+      apiToken: 'test-token',
+    };
+    await run(settings);
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve())),
+    );
+  }
+}
+
+function respondJson(
+  res: http.ServerResponse,
+  status: number,
+  body: unknown,
+): void {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(body));
+}
+
+describe('jira-client', () => {
+  test('getMyself: 200 devuelve el usuario parseado', async () => {
+    await withMockServer(
+      (req, res) => {
+        assert.equal(req.url, '/rest/api/3/myself');
+        assert.match(req.headers.authorization ?? '', /^Basic /);
+        respondJson(res, 200, {
+          accountId: '1',
+          displayName: 'Ana',
+          emailAddress: 'ana@x.com',
+        });
+      },
+      async (settings) => {
+        const user = await getMyself(settings);
+        assert.equal(user.displayName, 'Ana');
+        assert.equal(user.emailAddress, 'ana@x.com');
+      },
+    );
+  });
+
+  test('getMyself: 401 lanza JiraApiError con status 401', async () => {
+    await withMockServer(
+      (_req, res) => respondJson(res, 401, { errorMessages: ['unauthorized'] }),
+      async (settings) => {
+        await assert.rejects(getMyself(settings), (err: unknown) => {
+          assert.ok(err instanceof JiraApiError);
+          assert.equal(err.status, 401);
+          assert.match(err.message, /Credenciales inválidas/);
+          return true;
+        });
+      },
+    );
+  });
+
+  test('getMyself: 403 lanza JiraApiError con status 403', async () => {
+    await withMockServer(
+      (_req, res) => respondJson(res, 403, {}),
+      async (settings) => {
+        await assert.rejects(getMyself(settings), (err: unknown) => {
+          assert.ok(err instanceof JiraApiError);
+          assert.equal(err.status, 403);
+          return true;
+        });
+      },
+    );
+  });
+
+  test('getIssue: 404 lanza JiraApiError con status 404', async () => {
+    await withMockServer(
+      (_req, res) => respondJson(res, 404, {}),
+      async (settings) => {
+        await assert.rejects(getIssue(settings, 'WQM-1'), (err: unknown) => {
+          assert.ok(err instanceof JiraApiError);
+          assert.equal(err.status, 404);
+          return true;
+        });
+      },
+    );
+  });
+
+  test('getIssue: 429 con Retry-After expone retryAfterSeconds y lo menciona en el mensaje', async () => {
+    await withMockServer(
+      (_req, res) => {
+        res.writeHead(429, {
+          'Content-Type': 'application/json',
+          'Retry-After': '30',
+        });
+        res.end(JSON.stringify({}));
+      },
+      async (settings) => {
+        await assert.rejects(getIssue(settings, 'WQM-1'), (err: unknown) => {
+          assert.ok(err instanceof JiraApiError);
+          assert.equal(err.status, 429);
+          assert.equal(err.retryAfterSeconds, 30);
+          assert.match(err.message, /30s/);
+          return true;
+        });
+      },
+    );
+  });
+
+  test('getIssue: 429 sin Retry-After no rompe y deja retryAfterSeconds undefined', async () => {
+    await withMockServer(
+      (_req, res) => respondJson(res, 429, {}),
+      async (settings) => {
+        await assert.rejects(getIssue(settings, 'WQM-1'), (err: unknown) => {
+          assert.ok(err instanceof JiraApiError);
+          assert.equal(err.retryAfterSeconds, undefined);
+          return true;
+        });
+      },
+    );
+  });
+
+  test('getIssue: un status desconocido (500) cae al mensaje genérico', async () => {
+    await withMockServer(
+      (_req, res) => respondJson(res, 500, {}),
+      async (settings) => {
+        await assert.rejects(getIssue(settings, 'WQM-1'), (err: unknown) => {
+          assert.ok(err instanceof JiraApiError);
+          assert.equal(err.status, 500);
+          assert.match(err.message, /error 500/);
+          return true;
+        });
+      },
+    );
+  });
+
+  test('getIssue: 200 devuelve el issue parseado', async () => {
+    await withMockServer(
+      (req, res) => {
+        assert.match(req.url ?? '', /^\/rest\/api\/3\/issue\/WQM-1\?/);
+        respondJson(res, 200, {
+          key: 'WQM-1',
+          fields: {
+            summary: 'Título de prueba',
+            description: null,
+            status: { name: 'Abierto' },
+            issuetype: { name: 'Tarea' },
+            priority: null,
+            assignee: null,
+            reporter: null,
+            labels: [],
+          },
+        });
+      },
+      async (settings) => {
+        const issue = await getIssue(settings, 'WQM-1');
+        assert.equal(issue.fields.summary, 'Título de prueba');
+      },
+    );
+  });
+
+  test('conexión rechazada produce JiraNetworkError', async () => {
+    // Puerto privilegiado: normalmente nadie escucha ahí sin ser root.
+    const settings: JiraSettings = {
+      site: 'http://127.0.0.1:1',
+      email: 'a@b.com',
+      apiToken: 'x',
+    };
+    await assert.rejects(getMyself(settings), (err: unknown) => {
+      assert.ok(err instanceof JiraNetworkError);
+      assert.match(err.message, /No se pudo conectar/);
+      return true;
+    });
+  });
+
+  test('timeout produce JiraNetworkError con mensaje de tiempo agotado', async () => {
+    await withMockServer(
+      () => {
+        // Nunca responde: fuerza a que el timeout (inyectado corto, ver abajo) dispare.
+      },
+      async (settings) => {
+        await assert.rejects(
+          getIssue(settings, 'WQM-1', 50),
+          (err: unknown) => {
+            assert.ok(err instanceof JiraNetworkError);
+            assert.match(err.message, /Tiempo de espera agotado/);
+            return true;
+          },
+        );
+      },
+    );
+  });
+});
