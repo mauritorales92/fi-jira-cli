@@ -75,33 +75,25 @@ function parseRetryAfterSeconds(response: Response): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-interface JiraFetchOptions {
-  method?: string;
-  body?: unknown;
-  timeoutMs?: number;
-}
-
-async function jiraFetch(
-  settings: JiraSettings,
-  path: string,
-  options: JiraFetchOptions = {},
-): Promise<unknown> {
-  const { method = 'GET', body, timeoutMs = REQUEST_TIMEOUT_MS } = options;
-  const url = `${settings.site}${path}`;
+function authHeader(settings: JiraSettings): string {
   const auth = Buffer.from(`${settings.email}:${settings.apiToken}`).toString(
     'base64',
   );
+  return `Basic ${auth}`;
+}
 
-  let response: Response;
+// Ejecuta un fetch mapeando cualquier fallo de conexión/timeout a JiraNetworkError.
+// No interpreta el status HTTP: eso queda a cargo del llamador (una respuesta 3xx,
+// por ejemplo, es válida al resolver el redirect de un adjunto).
+async function runFetch(
+  settings: JiraSettings,
+  url: string,
+  init: RequestInit,
+  timeoutMs: number = REQUEST_TIMEOUT_MS,
+): Promise<Response> {
   try {
-    response = await fetch(url, {
-      method,
-      headers: {
-        Authorization: `Basic ${auth}`,
-        Accept: 'application/json',
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+    return await fetch(url, {
+      ...init,
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
@@ -114,17 +106,47 @@ async function jiraFetch(
       `No se pudo conectar a ${settings.site}: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
+}
 
-  if (!response.ok) {
-    const retryAfterSeconds = parseRetryAfterSeconds(response);
-    const detail = await describeErrorBody(response);
-    const message = describeErrorStatus(response.status, retryAfterSeconds);
-    throw new JiraApiError(
-      response.status,
-      detail ? `${message} ${detail}` : message,
-      retryAfterSeconds,
-    );
-  }
+async function throwForStatus(response: Response): Promise<void> {
+  const retryAfterSeconds = parseRetryAfterSeconds(response);
+  const detail = await describeErrorBody(response);
+  const message = describeErrorStatus(response.status, retryAfterSeconds);
+  throw new JiraApiError(
+    response.status,
+    detail ? `${message} ${detail}` : message,
+    retryAfterSeconds,
+  );
+}
+
+interface JiraFetchOptions {
+  method?: string;
+  body?: unknown;
+  timeoutMs?: number;
+}
+
+async function jiraFetch(
+  settings: JiraSettings,
+  path: string,
+  options: JiraFetchOptions = {},
+): Promise<unknown> {
+  const { method = 'GET', body, timeoutMs } = options;
+  const response = await runFetch(
+    settings,
+    `${settings.site}${path}`,
+    {
+      method,
+      headers: {
+        Authorization: authHeader(settings),
+        Accept: 'application/json',
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    },
+    timeoutMs,
+  );
+
+  if (!response.ok) await throwForStatus(response);
 
   if (response.status === 204) return undefined;
 
@@ -202,4 +224,98 @@ export async function editIssue(
     body: { fields },
     timeoutMs,
   });
+}
+
+export interface JiraAttachment {
+  id: string;
+  filename: string;
+  content: string;
+  mimeType: string;
+}
+
+// Sube un archivo como adjunto del ticket. El adjunto aparece en la sección
+// "Adjuntos"; para embeberlo en la descripción hace falta resolver su UUID de
+// media services con resolveMediaUuid() y armar el nodo ADF correspondiente.
+export async function uploadAttachment(
+  settings: JiraSettings,
+  key: string,
+  filename: string,
+  data: Uint8Array,
+  mimeType: string,
+  timeoutMs?: number,
+): Promise<JiraAttachment> {
+  const form = new FormData();
+  // Uint8Array.from produce un buffer propio (ArrayBuffer, no SharedArrayBuffer),
+  // que es lo que Blob acepta como BlobPart sin quejarse el tipado.
+  const blob = new Blob([Uint8Array.from(data)], { type: mimeType });
+  form.append('file', blob, filename);
+
+  const response = await runFetch(
+    settings,
+    `${settings.site}/rest/api/3/issue/${encodeURIComponent(key)}/attachments`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: authHeader(settings),
+        Accept: 'application/json',
+        // Jira exige este header para aceptar el upload (protección XSRF).
+        'X-Atlassian-Token': 'no-check',
+      },
+      body: form,
+    },
+    timeoutMs,
+  );
+
+  if (!response.ok) await throwForStatus(response);
+
+  const uploaded = (await response.json()) as JiraAttachment[];
+  const attachment = uploaded[0];
+  if (!attachment) {
+    throw new JiraApiError(
+      response.status,
+      'Jira aceptó el upload pero no devolvió datos del adjunto.',
+    );
+  }
+  return attachment;
+}
+
+// Resuelve el UUID de media services de un adjunto a partir de su "content" URL.
+// El endpoint de contenido responde con un redirect (303) hacia
+// api.media.atlassian.com/file/{uuid}/... — de ahí se extrae el UUID que usan
+// los nodos `media` del ADF. No está documentado por Atlassian; se valida contra
+// la instancia antes de confiar en él.
+export async function resolveMediaUuid(
+  settings: JiraSettings,
+  contentUrl: string,
+  timeoutMs?: number,
+): Promise<string> {
+  const response = await runFetch(
+    settings,
+    contentUrl,
+    {
+      method: 'GET',
+      headers: { Authorization: authHeader(settings) },
+      redirect: 'manual',
+    },
+    timeoutMs,
+  );
+
+  const location = response.headers.get('location');
+  const uuid = location
+    ? /\/file\/([0-9a-f-]{36})/i.exec(location)?.[1]
+    : undefined;
+
+  if (!uuid) {
+    // Un status de error real (auth/permiso/404) se reporta como tal; un 3xx
+    // sin Location cae al mensaje específico de más abajo.
+    if (response.status >= 400) await throwForStatus(response);
+    throw new JiraApiError(
+      response.status,
+      'No se pudo resolver el identificador de media del adjunto ' +
+        '(Jira no devolvió el redirect esperado). El adjunto se subió igual, ' +
+        'pero no se pudo embeber en la descripción.',
+    );
+  }
+
+  return uuid;
 }

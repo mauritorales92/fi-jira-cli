@@ -94,4 +94,28 @@ describe('edit command (CLI)', () => {
     assert.equal(code, 2);
     assert.match(stderr, /--replace-all solo aplica/);
   });
+
+  test('--attach sin --description sale con exit code 2', async () => {
+    const { code, stderr } = await runCli([
+      'edit',
+      'WQM-1',
+      '--attach',
+      'foo.png',
+    ]);
+    assert.equal(code, 2);
+    assert.match(stderr, /--attach requiere --description/);
+  });
+
+  test('--attach con archivo inexistente sale con exit code 2', async () => {
+    const { code, stderr } = await runCli([
+      'edit',
+      'WQM-1',
+      '--description',
+      'texto',
+      '--attach',
+      '/ruta/que/no/existe/xyz.png',
+    ]);
+    assert.equal(code, 2);
+    assert.match(stderr, /no se pudo leer el archivo/);
+  });
 });

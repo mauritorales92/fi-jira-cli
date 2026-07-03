@@ -172,6 +172,27 @@ interface MediaBlock {
   label: string;
 }
 
+// Un adjunto recién subido, listo para embeberse: su UUID de media services y
+// el nombre de archivo (que se usa como alt y como etiqueta del placeholder).
+export interface NewMedia {
+  uuid: string;
+  filename: string;
+}
+
+// Nodo mediaSingle equivalente al que Jira genera para una imagen embebida.
+function mediaSingleFromUuid(uuid: string, filename: string): AdfNode {
+  return {
+    type: 'mediaSingle',
+    attrs: { layout: 'align-start' },
+    content: [
+      {
+        type: 'media',
+        attrs: { type: 'file', id: uuid, alt: filename, collection: '' },
+      },
+    ],
+  };
+}
+
 function findFirstMedia(node: AdfNode): AdfNode | undefined {
   if (node.type === 'media' || node.type === 'mediaInline') return node;
   for (const child of node.content ?? []) {
@@ -207,12 +228,21 @@ function collectMediaBlocks(
 // como hardBreak. No soporta Markdown ni ningún otro formato enriquecido.
 //
 // Si se pasa `preserveMediaFrom` (la descripción ADF vigente del ticket), los
-// adjuntos/imágenes embebidos se conservan en vez de perderse: una línea
-// "📎 nombre-del-archivo" en el texto (tal como la imprime `fi-jira get`)
-// posiciona el bloque original en ese lugar, y los bloques no referenciados
-// se agregan al final del documento.
-export function textToAdf(text: string, preserveMediaFrom?: unknown): AdfDoc {
-  const mediaBlocks: MediaBlock[] = [];
+// adjuntos/imágenes embebidos se conservan en vez de perderse. Y `newMedia`
+// son adjuntos recién subidos que se quieren embeber. En ambos casos, una
+// línea "📎 nombre-del-archivo" en el texto (tal como la imprime `fi-jira get`)
+// posiciona el bloque en ese lugar, y los bloques no referenciados se agregan
+// al final del documento. Los adjuntos nuevos tienen prioridad: si un nombre
+// coincide con uno ya existente, el placeholder resuelve al recién subido.
+export function textToAdf(
+  text: string,
+  preserveMediaFrom?: unknown,
+  newMedia: NewMedia[] = [],
+): AdfDoc {
+  const mediaBlocks: MediaBlock[] = newMedia.map((media) => ({
+    node: mediaSingleFromUuid(media.uuid, media.filename),
+    label: media.filename,
+  }));
   if (
     preserveMediaFrom &&
     typeof preserveMediaFrom === 'object' &&

@@ -161,6 +161,40 @@ Para reemplazar absolutamente todo, adjuntos incluidos, usá `--replace-all`.
 Si el ticket tiene otro contenido que valga la pena conservar, revisalo antes
 con `fi-jira get WQM-136`.
 
+#### Adjuntar imágenes nuevas
+
+`--attach <archivo>` sube uno o más archivos al ticket y los embebe en la
+descripción nueva (por eso requiere `--description`). Se posicionan igual que
+los adjuntos ya existentes: con una línea `📎 nombre-del-archivo`, o al final
+si no se los referencia.
+
+```bash
+# Una imagen, posicionada donde va el placeholder
+fi-jira edit WQM-136 --attach captura.png --description "Pasos reproducidos:
+
+📎 captura.png
+
+El error aparece al confirmar la jugada."
+
+# Varias imágenes (--attach es repetible)
+fi-jira edit WQM-136 --description "Antes y después:
+
+📎 antes.png
+📎 despues.png" --attach antes.png --attach despues.png
+```
+
+Se toma el nombre base del archivo (`./capturas/foo.png` → `foo.png`), que es
+el que tenés que usar en la línea `📎 ...`. Formatos con MIME conocido: png,
+jpg/jpeg, gif, webp, svg, pdf; cualquier otro se sube como binario genérico.
+
+> **Nota técnica:** embeber una imagen en la descripción (no solo dejarla en
+> la sección "Adjuntos") requiere resolver el identificador interno de *media
+> services* del adjunto, algo que la API pública de Jira no documenta. El CLI
+> lo obtiene siguiendo el redirect del contenido del adjunto — validado
+> contra Jira Cloud, pero es un detalle que Atlassian podría cambiar. Si algún
+> día deja de funcionar, el archivo igual queda subido como adjunto y el
+> comando lo avisa con un error claro.
+
 ### Otros comandos
 
 ```bash
@@ -172,7 +206,7 @@ fi-jira auth login [--token <token>]      # guarda el API token (prompt oculto, 
 fi-jira auth status                       # verifica las credenciales configuradas
 
 fi-jira get <KEY> [--format markdown|json]
-fi-jira edit <KEY> [--summary <texto>] [--description <texto>] [--replace-all]
+fi-jira edit <KEY> [--summary <texto>] [--description <texto>] [--replace-all] [--attach <archivo>]
 ```
 
 Ayuda de cualquier comando: `fi-jira <comando> --help` (ej. `fi-jira get --help`).

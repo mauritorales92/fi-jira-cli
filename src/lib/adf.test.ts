@@ -699,3 +699,60 @@ describe('textToAdf con conservación de media', () => {
     assert.deepEqual(textToAdf('a\n\nb', original), textToAdf('a\n\nb'));
   });
 });
+
+describe('textToAdf con adjuntos nuevos (newMedia)', () => {
+  const newMedia = [{ uuid: 'uuid-1', filename: 'nueva.png' }];
+
+  test('un adjunto nuevo sin referenciar se agrega al final', () => {
+    const doc = textToAdf('texto', undefined, newMedia);
+    assert.equal(doc.content.length, 2);
+    assert.equal(doc.content[0]?.type, 'paragraph');
+    assert.equal(doc.content[1]?.type, 'mediaSingle');
+    const media = doc.content[1]?.content?.[0];
+    assert.equal(media?.type, 'media');
+    assert.equal(media?.attrs?.id, 'uuid-1');
+    assert.equal(media?.attrs?.alt, 'nueva.png');
+    assert.equal(media?.attrs?.type, 'file');
+  });
+
+  test('una línea "📎 nombre" posiciona el adjunto nuevo', () => {
+    const doc = textToAdf(
+      'antes\n\n📎 nueva.png\n\ndespués',
+      undefined,
+      newMedia,
+    );
+    assert.equal(doc.content[0]?.type, 'paragraph');
+    assert.equal(doc.content[1]?.type, 'mediaSingle');
+    assert.equal(doc.content[1]?.content?.[0]?.attrs?.id, 'uuid-1');
+    assert.equal(doc.content[2]?.type, 'paragraph');
+  });
+
+  test('adjunto nuevo con mismo nombre que uno preservado tiene prioridad', () => {
+    const original = {
+      type: 'doc',
+      version: 1,
+      content: [
+        {
+          type: 'mediaSingle',
+          content: [{ type: 'media', attrs: { id: 'viejo', alt: 'foto.png' } }],
+        },
+      ],
+    };
+    const doc = textToAdf('📎 foto.png', original, [
+      { uuid: 'nuevo', filename: 'foto.png' },
+    ]);
+    // El placeholder resuelve al recién subido...
+    assert.equal(doc.content[0]?.content?.[0]?.attrs?.id, 'nuevo');
+    // ...y el viejo, no referenciado, se conserva al final.
+    assert.equal(doc.content[1]?.content?.[0]?.attrs?.id, 'viejo');
+  });
+
+  test('varios adjuntos nuevos se agregan en orden al final', () => {
+    const doc = textToAdf('texto', undefined, [
+      { uuid: 'u1', filename: 'a.png' },
+      { uuid: 'u2', filename: 'b.png' },
+    ]);
+    assert.equal(doc.content[1]?.content?.[0]?.attrs?.id, 'u1');
+    assert.equal(doc.content[2]?.content?.[0]?.attrs?.id, 'u2');
+  });
+});

@@ -50,6 +50,12 @@ resumen y/o la descripción de un ticket. Reglas:
   explícita.
 - `--description` se envía como texto plano (sin soporte de Markdown); los
   párrafos se separan con una línea en blanco.
+- Para **agregar imágenes/capturas nuevas** a la descripción, usá
+  `--attach <archivo>` (repetible) junto con `--description`. El CLI sube
+  cada archivo y lo embebe: posicionalo con una línea `📎 nombre-del-archivo`
+  en el texto (usá el nombre base del archivo), o dejalo sin referenciar para
+  que quede al final. Pedile al usuario la ruta del archivo si no la dio;
+  nunca inventes rutas.
 - Tras un edit exitoso (exit code 0), confirmale al usuario en una frase
   corta qué se actualizó — no hace falta mostrar la salida cruda.
 

@@ -8,7 +8,9 @@ import {
   getMyself,
   JiraApiError,
   JiraNetworkError,
+  resolveMediaUuid,
   type JiraSettings,
+  uploadAttachment,
 } from './jira-client.js';
 
 /**
@@ -290,6 +292,117 @@ describe('jira-client', () => {
           (err: unknown) => {
             assert.ok(err instanceof JiraApiError);
             assert.equal(err.status, 404);
+            return true;
+          },
+        );
+      },
+    );
+  });
+
+  test('uploadAttachment: POST multipart con X-Atlassian-Token devuelve el adjunto', async () => {
+    await withMockServer(
+      (req, res) => {
+        assert.equal(req.method, 'POST');
+        assert.equal(req.url, '/rest/api/3/issue/WQM-1/attachments');
+        assert.equal(req.headers['x-atlassian-token'], 'no-check');
+        assert.match(
+          req.headers['content-type'] ?? '',
+          /^multipart\/form-data/,
+        );
+        respondJson(res, 200, [
+          {
+            id: '191784',
+            filename: 'foto.png',
+            content: `http://${req.headers.host}/rest/api/3/attachment/content/191784`,
+            mimeType: 'image/png',
+          },
+        ]);
+      },
+      async (settings) => {
+        const att = await uploadAttachment(
+          settings,
+          'WQM-1',
+          'foto.png',
+          new Uint8Array([1, 2, 3]),
+          'image/png',
+        );
+        assert.equal(att.id, '191784');
+        assert.equal(att.filename, 'foto.png');
+        assert.match(att.content, /attachment\/content\/191784$/);
+      },
+    );
+  });
+
+  test('uploadAttachment: 403 lanza JiraApiError con status 403', async () => {
+    await withMockServer(
+      (_req, res) => respondJson(res, 403, {}),
+      async (settings) => {
+        await assert.rejects(
+          uploadAttachment(
+            settings,
+            'WQM-1',
+            'foto.png',
+            new Uint8Array([1]),
+            'image/png',
+          ),
+          (err: unknown) => {
+            assert.ok(err instanceof JiraApiError);
+            assert.equal(err.status, 403);
+            return true;
+          },
+        );
+      },
+    );
+  });
+
+  test('resolveMediaUuid: extrae el UUID del redirect 303 (Location)', async () => {
+    const uuid = 'edbebb2d-ae8c-497b-860b-6a7ddd07e944';
+    await withMockServer(
+      (req, res) => {
+        assert.match(req.url ?? '', /\/attachment\/content\/191784$/);
+        res.writeHead(303, {
+          Location: `https://api.media.atlassian.com/file/${uuid}/binary?token=abc&client=xyz`,
+        });
+        res.end();
+      },
+      async (settings) => {
+        const resolved = await resolveMediaUuid(
+          settings,
+          `${settings.site}/rest/api/3/attachment/content/191784`,
+        );
+        assert.equal(resolved, uuid);
+      },
+    );
+  });
+
+  test('resolveMediaUuid: 303 sin Location lanza JiraApiError explicativo', async () => {
+    await withMockServer(
+      (_req, res) => {
+        res.writeHead(303);
+        res.end();
+      },
+      async (settings) => {
+        await assert.rejects(
+          resolveMediaUuid(settings, `${settings.site}/x`),
+          (err: unknown) => {
+            assert.ok(err instanceof JiraApiError);
+            assert.match(err.message, /no se pudo resolver/i);
+            return true;
+          },
+        );
+      },
+    );
+  });
+
+  test('resolveMediaUuid: 401 se reporta como error de auth, no como "no resuelto"', async () => {
+    await withMockServer(
+      (_req, res) => respondJson(res, 401, {}),
+      async (settings) => {
+        await assert.rejects(
+          resolveMediaUuid(settings, `${settings.site}/x`),
+          (err: unknown) => {
+            assert.ok(err instanceof JiraApiError);
+            assert.equal(err.status, 401);
             return true;
           },
         );
