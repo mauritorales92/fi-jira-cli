@@ -35,11 +35,16 @@ significa que el token tiene **los mismos permisos que tu usuario de Jira**, no
 solo lectura acotada a issues. Tratalo con el mismo cuidado que tu contraseña de
 Jira.
 
-Este CLI hace principalmente requests de **lectura** (`GET`), más una única
-operación de escritura explícita — `fi-jira edit`, que actualiza resumen y/o
-descripción con un `PUT` — que solo corre cuando se invoca ese comando
-puntual. Nunca crea ni borra tickets, ni transiciona su estado, sin importar
-qué permisos tenga el token.
+Este CLI hace principalmente requests de **lectura** (`GET`). Escribe en Jira solo
+con dos comandos, y solo cuando se los invoca:
+
+- `fi-jira edit`: actualiza resumen y/o descripción (`PUT`) y, con `--attach`,
+  sube archivos al ticket.
+- `fi-jira comment`: agrega un comentario (`POST`) o, con `--update`, reemplaza
+  uno existente (`PUT`).
+
+Con `--dry-run` ninguno de los dos escribe nada. El CLI nunca crea ni borra
+tickets, ni transiciona su estado, sin importar qué permisos tenga el token.
 
 ## Rotación y revocación
 

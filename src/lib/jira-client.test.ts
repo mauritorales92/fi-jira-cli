@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { describe, test } from 'node:test';
 import {
   editIssue,
@@ -12,52 +10,7 @@ import {
   type JiraSettings,
   uploadAttachment,
 } from './jira-client.js';
-
-/**
- * Levanta un servidor HTTP real en un puerto libre, corre `run` contra él con
- * un JiraSettings apuntando a ese puerto, y lo apaga al terminar. Se prefiere
- * un servidor real (en vez de mockear `fetch`) para ejercitar el comportamiento
- * real de headers/timeout/conexión que usa jira-client.
- */
-async function withMockServer(
-  handler: http.RequestListener,
-  run: (settings: JiraSettings) => Promise<void>,
-): Promise<void> {
-  const server = http.createServer(handler);
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  try {
-    const { port } = server.address() as AddressInfo;
-    const settings: JiraSettings = {
-      site: `http://127.0.0.1:${port}`,
-      email: 'test@example.com',
-      apiToken: 'test-token',
-    };
-    await run(settings);
-  } finally {
-    server.closeAllConnections?.();
-    await new Promise<void>((resolve, reject) =>
-      server.close((err) => (err ? reject(err) : resolve())),
-    );
-  }
-}
-
-function respondJson(
-  res: http.ServerResponse,
-  status: number,
-  body: unknown,
-): void {
-  res.writeHead(status, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify(body));
-}
-
-function readBody(req: http.IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let raw = '';
-    req.on('data', (chunk) => (raw += chunk));
-    req.on('end', () => resolve(raw));
-    req.on('error', reject);
-  });
-}
+import { readBody, respondJson, withMockServer } from './test-helpers.js';
 
 describe('jira-client', () => {
   test('getMyself: 200 devuelve el usuario parseado', async () => {

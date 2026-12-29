@@ -216,7 +216,7 @@ describe('adfToMarkdown', () => {
     assert.match(md, /^ {2}segunda línea$/m);
   });
 
-  test('panel usa el emoji/etiqueta según panelType, con fallback a info', () => {
+  test('panel usa el nombre de su panelType, con fallback a INFO', () => {
     const panel = (panelType: string) => ({
       type: 'doc',
       content: [
@@ -232,11 +232,11 @@ describe('adfToMarkdown', () => {
         },
       ],
     });
-    assert.match(adfToMarkdown(panel('info')), /ℹ️ Info/);
-    assert.match(adfToMarkdown(panel('warning')), /⚠️ Advertencia/);
-    assert.match(adfToMarkdown(panel('error')), /🚫 Error/);
-    assert.match(adfToMarkdown(panel('success')), /✅ Listo/);
-    assert.match(adfToMarkdown(panel('tipo-inventado')), /ℹ️ Info/);
+    assert.match(adfToMarkdown(panel('info')), /^> \[!INFO\]\n> contenido$/);
+    assert.match(adfToMarkdown(panel('warning')), /\[!WARNING\]/);
+    assert.match(adfToMarkdown(panel('error')), /\[!ERROR\]/);
+    assert.match(adfToMarkdown(panel('success')), /\[!SUCCESS\]/);
+    assert.match(adfToMarkdown(panel('tipo-inventado')), /\[!INFO\]/);
   });
 
   test('blockquote', () => {
@@ -351,11 +351,11 @@ describe('adfToMarkdown', () => {
     const md = adfToMarkdown(doc);
     assert.match(
       md,
-      /\[https:\/\/example\.com\/1]\(https:\/\/example\.com\/1\)/,
+      /\[https:\/\/example\.com\/1]\(https:\/\/example\.com\/1 "card"\)/,
     );
     assert.match(
       md,
-      /\[https:\/\/example\.com\/2]\(https:\/\/example\.com\/2\)/,
+      /\[https:\/\/example\.com\/2]\(https:\/\/example\.com\/2 "card"\)/,
     );
   });
 
@@ -454,7 +454,7 @@ describe('adfToMarkdown', () => {
     assert.match(md, /\*\*TREXWS\*\*/);
     assert.match(md, /^- Punto uno$/m);
     assert.match(md, /^- Punto dos$/m);
-    assert.match(md, /ℹ️ Info.*Dato relevante\./);
+    assert.match(md, /^> \[!INFO\]\n> Dato relevante\.$/m);
     assert.match(md, /```sql\nSELECT 1 FROM DUAL;\n```/);
   });
 

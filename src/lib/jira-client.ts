@@ -226,6 +226,86 @@ export async function editIssue(
   });
 }
 
+export interface JiraComment {
+  id: string;
+  author?: { displayName: string } | null;
+  created: string;
+  updated: string;
+  body: unknown;
+}
+
+const COMMENTS_PAGE_SIZE = 100;
+
+function commentPath(key: string, id?: string): string {
+  const base = `/rest/api/3/issue/${encodeURIComponent(key)}/comment`;
+  return id === undefined ? base : `${base}/${encodeURIComponent(id)}`;
+}
+
+// Todos los comentarios del ticket, del más viejo al más nuevo.
+export async function listComments(
+  settings: JiraSettings,
+  key: string,
+  timeoutMs?: number,
+): Promise<JiraComment[]> {
+  const comments: JiraComment[] = [];
+  for (;;) {
+    const query = new URLSearchParams({
+      startAt: String(comments.length),
+      maxResults: String(COMMENTS_PAGE_SIZE),
+      orderBy: 'created',
+    });
+    const page = (await jiraFetch(
+      settings,
+      `${commentPath(key)}?${query.toString()}`,
+      { timeoutMs },
+    )) as { comments: JiraComment[]; total: number };
+    comments.push(...page.comments);
+    // Una página vacía corta aunque "total" diga otra cosa (ej. si borraron
+    // comentarios mientras se paginaba).
+    if (page.comments.length === 0 || comments.length >= page.total) {
+      return comments;
+    }
+  }
+}
+
+export async function getComment(
+  settings: JiraSettings,
+  key: string,
+  id: string,
+  timeoutMs?: number,
+): Promise<JiraComment> {
+  return (await jiraFetch(settings, commentPath(key, id), {
+    timeoutMs,
+  })) as JiraComment;
+}
+
+export async function addComment(
+  settings: JiraSettings,
+  key: string,
+  body: unknown,
+  timeoutMs?: number,
+): Promise<JiraComment> {
+  return (await jiraFetch(settings, commentPath(key), {
+    method: 'POST',
+    body: { body },
+    timeoutMs,
+  })) as JiraComment;
+}
+
+export async function updateComment(
+  settings: JiraSettings,
+  key: string,
+  id: string,
+  body: unknown,
+  timeoutMs?: number,
+): Promise<JiraComment> {
+  return (await jiraFetch(settings, commentPath(key, id), {
+    method: 'PUT',
+    body: { body },
+    timeoutMs,
+  })) as JiraComment;
+}
+
 export interface JiraAttachment {
   id: string;
   filename: string;

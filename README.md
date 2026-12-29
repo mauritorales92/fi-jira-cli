@@ -7,14 +7,15 @@ de desarrollo se menciona un ticket (ej. `WQM-136`), el agente ejecuta este CLI 
 obtiene el contexto automáticamente, sin que el usuario tenga que copiar/pegar la
 descripción a mano.
 
-Además de leer, puede **editar el resumen y la descripción** de un ticket
-(`fi-jira edit`) cuando se lo pide explícitamente — nunca crea, transiciona ni
-borra tickets. Solo funciona contra **Jira Cloud** (no Jira Server/Data
-Center).
+Además de leer, **edita el resumen y la descripción** de un ticket
+(`fi-jira edit`) y **agrega comentarios** (`fi-jira comment`), con formato
+enriquecido: paneles, tablas, checklists, desplegables, estados. Escribe solo
+cuando se lo piden de forma explícita, y nunca crea, transiciona ni borra
+tickets. Solo funciona contra **Jira Cloud** (no Jira Server/Data Center).
 
 ## Requisitos
 
-- Node.js **≥ 18**.
+- Node.js **≥ 22.12**.
 - Una cuenta en la instancia de Jira Cloud de la organización (ej.
   `https://tuempresa.atlassian.net`).
 
@@ -116,6 +117,9 @@ Para consumo por scripts/otras herramientas:
 fi-jira get WQM-136 --format json
 ```
 
+`--comments` agrega los comentarios, con su id. `--description-only` y
+`--comment <id>` imprimen solo ese texto, listo para editarlo y volver a enviarlo.
+
 ```json
 {
   "key": "WQM-136",
@@ -134,32 +138,33 @@ fi-jira get WQM-136 --format json
 
 ```bash
 fi-jira edit WQM-136 --summary "Nuevo título"
-fi-jira edit WQM-136 --description "Detalle actualizado"
-fi-jira edit WQM-136 --summary "Nuevo título" --description "Detalle actualizado"
+fi-jira edit WQM-136 --description "Falla al **confirmar** la jugada"
+fi-jira edit WQM-136 --description-file descripcion.md --dry-run
 ```
 
-Hace falta pasar al menos una de las dos opciones. El resumen tiene que ser
-una sola línea; la descripción se manda como texto plano (los párrafos se
-separan con una línea en blanco, sin soporte de Markdown).
+Hace falta pasar un resumen, una descripción, o ambos. El resumen tiene que ser
+una sola línea. La descripción se escribe en Markdown (ver
+[Formato](#formato)); con `--plain` se toma literal.
 
-**⚠️ `--description` reemplaza el texto de la descripción existente** y su
-formato enriquecido (tablas, paneles, colores, etc.) — eso se pierde sin
-posibilidad de deshacerlo desde el CLI. Los **archivos adjuntos e imágenes
-embebidos, en cambio, se conservan**: por defecto quedan al final de la
-descripción nueva, o podés posicionarlos incluyendo en el texto una línea
-`📎 nombre-del-archivo` (tal como los muestra `fi-jira get`):
+`--dry-run` muestra cómo quedaría y qué se perdería, sin escribir ni subir nada.
+
+**⚠️ `--description` reemplaza toda la descripción.** Para cambiar una parte,
+partí de la actual:
 
 ```bash
-fi-jira edit WQM-136 --description "Pasos reproducidos en POS T1:
-
-📎 captura.png
-
-El ticket digital llega con la hora atrasada."
+fi-jira get WQM-136 --description-only > descripcion.md
+# editás descripcion.md
+fi-jira edit WQM-136 --description-file descripcion.md
 ```
 
-Para reemplazar absolutamente todo, adjuntos incluidos, usá `--replace-all`.
-Si el ticket tiene otro contenido que valga la pena conservar, revisalo antes
-con `fi-jira get WQM-136`.
+Si alguien más puede estar editando el ticket, guardá también el original y pasalo
+con `--if-unchanged original.md`: si la descripción cambió desde que la leíste, el
+comando no publica nada (exit code 6).
+
+Los **adjuntos e imágenes embebidos se conservan** siempre: en la posición de su
+línea `📎 nombre-del-archivo`, o al final si no se los menciona. Para descartarlos
+también, usá `--replace-all`. Lo que Markdown no puede representar (color de
+texto, celdas combinadas, macros) se pierde, y el comando lo avisa.
 
 #### Adjuntar imágenes nuevas
 
@@ -195,6 +200,48 @@ jpg/jpeg, gif, webp, svg, pdf; cualquier otro se sube como binario genérico.
 > día deja de funcionar, el archivo igual queda subido como adjunto y el
 > comando lo avisa con un error claro.
 
+### Comentar
+
+```bash
+fi-jira comment WQM-136 --body "Listo para **revisar**"
+fi-jira comment WQM-136 --body-file plan.md --dry-run
+fi-jira comment WQM-136 --body-file plan.md --update 10234   # reemplaza ese comentario
+```
+
+El id sale en `fi-jira get WQM-136 --comments`. Acepta el mismo formato que
+`edit`, pero no sube imágenes nuevas. Para no pisar una edición ajena, `--update`
+también acepta `--if-unchanged`, con el original guardado por
+`fi-jira get WQM-136 --comment 10234`.
+
+### Formato
+
+Markdown estándar (títulos, negrita, listas, tablas, código, enlaces, citas) más
+lo propio de Jira:
+
+| Elemento | Cómo se escribe |
+|---|---|
+| Panel | `> [!INFO]` y el contenido en las líneas siguientes, también con `>`. Tipos: `INFO`, `NOTE`, `SUCCESS`, `WARNING`, `ERROR` |
+| Checklist | `- [ ] pendiente`, `- [x] hecho` |
+| Desplegable | `<details><summary>Título</summary>` … `</details>` |
+| Estado | `{status:green:Listo}` (`neutral`, `purple`, `blue`, `red`, `yellow`, `green`) |
+| Fecha | `{date:2027-01-31}` |
+| Mención | `[@Nombre](mention:accountId)`, tal como la imprime `get` |
+| Adjunto | `📎 archivo.png` en su propia línea, o `![](archivo.png)` |
+| Salto de línea en una celda | `<br>` (también permite listas dentro de la celda) |
+
+- Un salto de línea simple se ve como salto de línea en Jira.
+- Jira no permite cualquier combinación (por ejemplo, una tabla dentro de un
+  panel). En esos casos el contenido se reubica y se avisa por stderr; nunca se
+  descarta.
+- `get` imprime esta misma sintaxis.
+
+#### Cambios respecto de la versión 1
+
+- `--description` ahora interpreta Markdown. Un script que mande `*`, `#` o `_`
+  literales tiene que agregar `--plain`.
+- `get` muestra los paneles como `> [!INFO]` en lugar de `> **ℹ️ Info:**`, y las
+  tablas sin encabezado con la primera fila vacía.
+
 ### Otros comandos
 
 ```bash
@@ -205,8 +252,12 @@ fi-jira config list                       # lista toda la configuración
 fi-jira auth login [--token <token>]      # guarda el API token (prompt oculto, o --token para scripts)
 fi-jira auth status                       # verifica las credenciales configuradas
 
-fi-jira get <KEY> [--format markdown|json]
-fi-jira edit <KEY> [--summary <texto>] [--description <texto>] [--replace-all] [--attach <archivo>]
+fi-jira get <KEY> [--format markdown|json] [--comments]
+fi-jira get <KEY> (--description-only | --comment <id>)
+fi-jira edit <KEY> [--summary <texto>] [--description <md> | --description-file <archivo>]
+                   [--plain] [--dry-run] [--if-unchanged <archivo>] [--attach <archivo>] [--replace-all]
+fi-jira comment <KEY> (--body <md> | --body-file <archivo>) [--plain] [--dry-run]
+                   [--update <id> [--if-unchanged <archivo>]]
 ```
 
 Ayuda de cualquier comando: `fi-jira <comando> --help` (ej. `fi-jira get --help`).
@@ -215,7 +266,7 @@ Ayuda de cualquier comando: `fi-jira <comando> --help` (ej. `fi-jira get --help`
 
 | Flag | Descripción |
 |---|---|
-| `-q`, `--quiet` | Suprime mensajes informativos (confirmaciones de `config set`/`auth login`/`auth status`/`edit`). Nunca suprime errores ni la salida de datos de `get`/`config get`/`config list`. |
+| `-q`, `--quiet` | Suprime mensajes informativos (confirmaciones de `config set`/`auth login`/`auth status`/`edit`/`comment`). Nunca suprime errores, avisos ni la salida de datos de `get`/`config get`/`config list`. |
 | `-h`, `--help` | Ayuda del comando. |
 | `-V`, `--version` | Versión del CLI. |
 
@@ -252,49 +303,65 @@ desarrollo se mencione un ticket (ej. "arreglá el bug de WQM-136"), el agente
 ejecute `fi-jira get WQM-136` solo y use la descripción como contexto — sin que
 nadie tenga que copiar/pegarla a mano.
 
-La skill ya está en este repo, en
-[`.claude/skills/jira-context/SKILL.md`](.claude/skills/jira-context/SKILL.md).
-Claude Code no lee skills de otros repositorios automáticamente, así que hay
-que copiarla a uno de estos dos lugares:
+El repo trae dos skills:
 
-### Opción A — Skill personal (recomendado)
+| Skill | Para qué |
+|---|---|
+| [`jira-context`](.claude/skills/jira-context/SKILL.md) | Leer un ticket cuando se lo menciona. No escribe |
+| [`jira-sdd`](.claude/skills/jira-sdd/SKILL.md) | Convertir un ticket en spec, plan y tareas (al estilo de [spec-kit](https://github.com/github/spec-kit)), y cualquier edición o comentario |
 
-Queda disponible en **todos** tus proyectos, no solo en este:
+Claude Code no lee skills de otros repositorios automáticamente, así que hay que
+instalarlas en uno de estos dos lugares:
+
+### Opción A — Skills personales (recomendado)
+
+Quedan disponibles en **todos** tus proyectos. Desde la raíz de este repo:
 
 ```bash
-mkdir -p ~/.claude/skills
-cp -r .claude/skills/jira-context ~/.claude/skills/jira-context
+mkdir -p ~/.claude/skills && ln -s "$PWD"/.claude/skills/jira-* ~/.claude/skills/
 ```
 
-### Opción B — Skill de un proyecto puntual
+Al ser enlaces, un `git pull` o una regla nueva se aplican sin reinstalar. Si ya
+tenías una copia de `jira-context`, borrala antes.
 
-Si preferís que solo se active al trabajar en un proyecto específico (y de
-paso versionarla para compartirla con el resto del equipo de ese proyecto):
+### Opción B — Skills de un proyecto puntual
+
+Si preferís que solo se activen en un proyecto específico, y versionarlas para
+compartirlas con el resto del equipo de ese proyecto:
 
 ```bash
 mkdir -p /ruta/al/otro-proyecto/.claude/skills
-cp -r .claude/skills/jira-context /ruta/al/otro-proyecto/.claude/skills/jira-context
+cp -r .claude/skills/jira-* /ruta/al/otro-proyecto/.claude/skills/
 ```
 
-y commiteá `.claude/skills/jira-context/` en ese proyecto.
+y commiteá esa carpeta en ese proyecto.
 
 ### Sin clonar este repo (directo desde GitHub)
 
-Si no tenés este repo clonado en la máquina donde querés instalar la skill,
-la traés directo desde GitHub con un solo comando:
+Si no tenés este repo clonado en la máquina donde querés instalar las skills,
+las traés directo desde GitHub con un solo comando:
 
 ```bash
 git clone --depth 1 https://github.com/mauritorales92/fi-jira-cli.git /tmp/fi-jira-cli-skill && \
-  cp -r /tmp/fi-jira-cli-skill/.claude/skills/jira-context ~/.claude/skills/jira-context && \
+  mkdir -p ~/.claude/skills && cp -r /tmp/fi-jira-cli-skill/.claude/skills/jira-* ~/.claude/skills/ && \
   rm -rf /tmp/fi-jira-cli-skill
 ```
 
-Cambiá el destino (`~/.claude/skills/jira-context`) por la ruta de un
+Cambiá el destino (`~/.claude/skills/`) por la carpeta `.claude/skills/` de un
 proyecto puntual si preferís la Opción B en vez de la personal.
+
+### Reglas de `jira-sdd`
+
+Cómo se escriben los tickets (cuándo pedir confirmación, qué no se puede perder,
+qué color usar para cada estado) está en
+[`reglas.md`](.claude/skills/jira-sdd/reglas.md), con versión e historial. Para
+sumar una, pedísela a Claude Code: *"agregá la regla: …"*. La skill revisa que no
+choque con las que ya están, te muestra el texto y, con tu OK, la escribe ahí.
+Queda como un cambio sin commitear en este repo, para que lo revises.
 
 ### Verificar que funciona
 
-Abrí Claude Code en el proyecto donde instalaste la skill — tiene que ser una
+Abrí Claude Code en el proyecto donde instalaste las skills — tiene que ser una
 sesión **nueva**, las skills disponibles se leen al arrancar — y mencioná un
 ticket real en un pedido, por ejemplo:
 
@@ -304,18 +371,17 @@ Revisá los criterios de aceptación de WQM-136 antes de que arranquemos.
 
 El agente debería correr `fi-jira get WQM-136` solo y contestar usando esa
 descripción como contexto, sin que se lo pidas explícitamente ni le pegues vos
-el texto del ticket. Si no pasa eso:
+el texto del ticket. Para probar `jira-sdd`: *"armá la spec de WQM-136"*; tiene
+que mostrarte una vista previa y esperar tu OK antes de publicar. Si no pasa eso:
 
 - Confirmá que `fi-jira` esté en el `PATH` de esa sesión (`fi-jira --version`).
-- Confirmá que la skill haya quedado bien copiada (tiene que existir el
-  archivo `SKILL.md`, no alcanza con la carpeta vacía).
+- Confirmá que las skills hayan quedado bien instaladas: tiene que existir
+  `~/.claude/skills/<skill>/SKILL.md`.
 - Confirmá que el CLI ya esté configurado (`fi-jira auth status`) — la skill no
   configura nada por vos, solo lo *usa*.
 
-Si más adelante cambian los exit codes o el comportamiento del CLI, actualizá
-la skill repitiendo el `cp -r` desde este repo — no hay sincronización
-automática entre esta copia y la de `~/.claude/skills/` o la de otros
-proyectos.
+Si las instalaste como copia (Opción B o sin clonar), no se actualizan solas:
+repetí el `cp -r` cuando cambien acá.
 
 ## Exit codes
 
@@ -323,10 +389,11 @@ proyectos.
 |---|---|
 | `0` | OK |
 | `1` | Error genérico / inesperado |
-| `2` | Uso inválido (argumento/opción/formato incorrecto, configuración faltante o corrupta, o Jira rechazó los datos de `edit` con 400) |
+| `2` | Uso inválido (argumento/opción/formato incorrecto, configuración faltante o corrupta, o Jira rechazó los datos de `edit` o `comment` con 400) |
 | `3` | Credenciales inválidas o expiradas |
-| `4` | Ticket no encontrado o sin permiso para verlo/editarlo |
+| `4` | Ticket o comentario no encontrado, o sin permiso para verlo/editarlo/comentarlo |
 | `5` | Error de red o timeout |
+| `6` | El contenido cambió desde que se lo leyó (solo con `--if-unchanged`); no se publicó nada |
 
 Los errores propios del CLI (config/credenciales, validación, respuestas de
 Jira) se imprimen en stderr con el prefijo `fi-jira:`, y cuando hay una acción
@@ -362,6 +429,13 @@ en vez de un error de autenticación.
 Algún campo no cumple lo que espera Jira — el caso más común es un `--summary`
 con salto de línea (tiene que ser una sola línea). El mensaje de error suele
 incluir el detalle que devuelve Jira sobre qué campo rechazó.
+
+**En Jira se ven asteriscos, numerales o `[!INFO]` en vez del formato**
+Se publicó con `--plain`, o con una versión 1.x del CLI (`fi-jira --version`).
+
+**`fi-jira: aviso: ...`**
+No es un error: el comando terminó bien, pero algo se perdió o se reubicó porque
+Jira o Markdown no lo permiten. Usá `--dry-run` para verlo antes de publicar.
 
 **`edit` falla con "Sin permiso (403)..." (exit code 4)**
 Tu usuario no tiene permiso de edición sobre ese ticket/proyecto en Jira,
