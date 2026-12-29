@@ -41,10 +41,13 @@ con dos comandos, y solo cuando se los invoca:
 - `fi-jira edit`: actualiza resumen y/o descripción (`PUT`) y, con `--attach`,
   sube archivos al ticket.
 - `fi-jira comment`: agrega un comentario (`POST`) o, con `--update`, reemplaza
-  uno existente (`PUT`).
+  uno existente (`PUT`). Con `--attach`, también sube archivos al ticket.
 
 Con `--dry-run` ninguno de los dos escribe nada. El CLI nunca crea ni borra
 tickets, ni transiciona su estado, sin importar qué permisos tenga el token.
+
+Lo que se sube con `--attach` lo ve cualquiera con acceso al ticket: revisá que
+las capturas no muestren datos de clientes, tokens ni credenciales.
 
 ## Rotación y revocación
 

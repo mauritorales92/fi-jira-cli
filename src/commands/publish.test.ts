@@ -370,6 +370,99 @@ describe('publicar con formato (CLI contra un Jira de prueba)', () => {
       },
     ));
 
+  test('comment --attach sube y embebe donde está el placeholder', () =>
+    withFakeJira({}, async (jira, settings) => {
+      const files = ['uno.png', 'dos.png'].map((name) => join(dir, name));
+      files.forEach((file) => writeFileSync(file, 'x'));
+      const { code, stdout, stderr } = await runCli(
+        [
+          'comment',
+          'WQM-1',
+          '--body',
+          'a\n\n📎 dos.png\n\nb',
+          ...files.flatMap((file) => ['--attach', file]),
+        ],
+        { settings },
+      );
+      assert.equal(code, 0);
+      assert.equal(stderr, '');
+      assert.match(stdout, /Comentario 77 agregado a WQM-1 \(2 adjuntos\)/);
+      assert.deepEqual(
+        jira.writes.map(({ path }) => path),
+        ['WQM-1/attachments', 'WQM-1/attachments', 'WQM-1/comment'],
+      );
+      // El que no se menciona va al final.
+      const sent = sentDoc(jira, 2);
+      assert.deepEqual(typesOf(sent), [
+        'paragraph',
+        'mediaSingle',
+        'paragraph',
+        'mediaSingle',
+      ]);
+      assert.deepEqual(
+        [1, 3].map((i) => sent.content?.[i]?.content?.[0]?.attrs?.alt),
+        ['dos.png', 'uno.png'],
+      );
+      assert.equal(sent.content?.[1]?.content?.[0]?.attrs?.id, UUID);
+    }));
+
+  test('comment --update --attach suma el archivo y conserva los que había', () =>
+    withFakeJira(
+      { comments: [comment('10', doc(p('viejo'), image('a.png')))] },
+      async (jira, settings) => {
+        const file = join(dir, 'b.png');
+        writeFileSync(file, 'x');
+        const args = [
+          'comment',
+          'WQM-1',
+          '--update',
+          '10',
+          '--body',
+          '📎 b.png\n\nnuevo\n\n📎 a.png',
+          '--attach',
+          file,
+        ];
+        const preview = await runCli([...args, '--dry-run'], { settings });
+        assert.equal(preview.stdout, '📎 _b.png_\n\nnuevo\n\n📎 _a.png_\n');
+        assert.deepEqual(jira.writes, []);
+
+        const { code, stdout } = await runCli(args, { settings });
+        assert.equal(code, 0);
+        assert.match(
+          stdout,
+          /Comentario 10 de WQM-1 actualizado \(1 adjunto\)/,
+        );
+        assert.deepEqual(typesOf(sentDoc(jira, 1)), [
+          'mediaSingle',
+          'paragraph',
+          'mediaSingle',
+        ]);
+      },
+    ));
+
+  test('comment --attach no deja adjuntos sueltos si no se puede publicar', () =>
+    withFakeJira(
+      { comments: [comment('10', doc(p('editado por otra persona')))] },
+      async (jira, settings) => {
+        const file = join(dir, 'c.png');
+        const original = join(dir, 'leido.md');
+        writeFileSync(file, 'x');
+        writeFileSync(original, 'viejo\n');
+        const args = ['comment', 'WQM-1', '--body', 'x', '--attach'];
+        const cases: [string[], number][] = [
+          [[file, '--update', '10', '--if-unchanged', original], 6],
+          [[file, '--update', '99'], 4],
+          [[file, '--dry-run'], 0],
+          [[join(dir, 'no-existe.png')], 2],
+        ];
+        for (const [extra, expected] of cases) {
+          const { code } = await runCli([...args, ...extra], { settings });
+          assert.equal(code, expected, extra.join(' '));
+        }
+        assert.deepEqual(jira.writes, []);
+      },
+    ));
+
   test('comment --update con un id inexistente sale con exit code 4', () =>
     withFakeJira({}, async (jira, settings) => {
       const { code, stderr } = await runCli(
@@ -436,6 +529,10 @@ describe('uso inválido de las opciones nuevas', () => {
     [
       ['edit', 'WQM-1', '--description-file', '/no/existe.md'],
       /no se pudo leer el archivo/,
+    ],
+    [
+      ['comment', 'WQM-1', '--body', 'x', '--attach', '/no/existe.png'],
+      /no se pudo leer el archivo "\/no\/existe.png"/,
     ],
     [['edit', 'WQM-1', '--summary', 'x', '--plain'], /--plain solo aplica/],
     [

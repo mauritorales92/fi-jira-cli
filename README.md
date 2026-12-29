@@ -192,7 +192,7 @@ Se toma el nombre base del archivo (`./capturas/foo.png` → `foo.png`), que es
 el que tenés que usar en la línea `📎 ...`. Formatos con MIME conocido: png,
 jpg/jpeg, gif, webp, svg, pdf; cualquier otro se sube como binario genérico.
 
-> **Nota técnica:** embeber una imagen en la descripción (no solo dejarla en
+> **Nota técnica:** embeber una imagen en el texto (no solo dejarla en
 > la sección "Adjuntos") requiere resolver el identificador interno de *media
 > services* del adjunto, algo que la API pública de Jira no documenta. El CLI
 > lo obtiene siguiendo el redirect del contenido del adjunto — validado
@@ -206,11 +206,13 @@ jpg/jpeg, gif, webp, svg, pdf; cualquier otro se sube como binario genérico.
 fi-jira comment WQM-136 --body "Listo para **revisar**"
 fi-jira comment WQM-136 --body-file plan.md --dry-run
 fi-jira comment WQM-136 --body-file plan.md --update 10234   # reemplaza ese comentario
+fi-jira comment WQM-136 --body-file pruebas.md --attach captura.png
 ```
 
 El id sale en `fi-jira get WQM-136 --comments`. Acepta el mismo formato que
-`edit`, pero no sube imágenes nuevas. Para no pisar una edición ajena, `--update`
-también acepta `--if-unchanged`, con el original guardado por
+`edit`, y `--attach` funciona igual: embebe la imagen en su línea
+`📎 captura.png`, o al final si no se la menciona. Para no pisar una edición
+ajena, `--update` también acepta `--if-unchanged`, con el original guardado por
 `fi-jira get WQM-136 --comment 10234`.
 
 ### Formato
@@ -257,7 +259,7 @@ fi-jira get <KEY> (--description-only | --comment <id>)
 fi-jira edit <KEY> [--summary <texto>] [--description <md> | --description-file <archivo>]
                    [--plain] [--dry-run] [--if-unchanged <archivo>] [--attach <archivo>] [--replace-all]
 fi-jira comment <KEY> (--body <md> | --body-file <archivo>) [--plain] [--dry-run]
-                   [--update <id> [--if-unchanged <archivo>]]
+                   [--update <id> [--if-unchanged <archivo>]] [--attach <archivo>]
 ```
 
 Ayuda de cualquier comando: `fi-jira <comando> --help` (ej. `fi-jira get --help`).
@@ -303,12 +305,31 @@ desarrollo se mencione un ticket (ej. "arreglá el bug de WQM-136"), el agente
 ejecute `fi-jira get WQM-136` solo y use la descripción como contexto — sin que
 nadie tenga que copiar/pegarla a mano.
 
-El repo trae dos skills:
+El repo trae tres skills:
 
 | Skill | Para qué |
 |---|---|
 | [`jira-context`](.claude/skills/jira-context/SKILL.md) | Leer un ticket cuando se lo menciona. No escribe |
-| [`jira-sdd`](.claude/skills/jira-sdd/SKILL.md) | Convertir un ticket en spec, plan y tareas (al estilo de [spec-kit](https://github.com/github/spec-kit)), y cualquier edición o comentario |
+| [`jira-sdd`](.claude/skills/jira-sdd/SKILL.md) | Convertir un ticket en spec, plan y tareas (al estilo de [spec-kit](https://github.com/github/spec-kit)), aprobarla, y cualquier edición o comentario |
+| [`jira-impl`](.claude/skills/jira-impl/SKILL.md) | Implementar y probar un ticket con la spec aprobada (al estilo de [fernando-skills](https://github.com/Klerith/fernando-skills)). No toca git |
+
+### El flujo completo
+
+| Paso | Quién | Qué queda en el ticket |
+|---|---|---|
+| "Armá la spec de WQM-136" | `jira-sdd` | Spec en la descripción, en **Borrador**, y plan con tareas en un comentario |
+| Releer y aprobar | Una persona | Estado **Aprobado**: se cambia en Jira, o se le dice a Claude "la spec de WQM-136 está aprobada" |
+| "Implementá WQM-136" | `jira-impl` | Tareas marcadas al cerrar cada fase |
+| Probar los escenarios | `jira-impl` y vos | Comentario con los resultados y las capturas |
+| Cerrar | `jira-impl` | Estado **Implementado**, si todo pasa |
+
+- Sin aprobación no se escribe código, y cambiar la spec o el plan la devuelve a
+  Borrador.
+- Se implementa una tarea por vez, con una pausa para revisar el diff.
+- Ramas, commits, push y pull requests los hacés vos: la skill solo lee git.
+- El código sigue la convención de cada repo (`CLAUDE.md`, linter, archivos
+  parecidos). Si no hay suite de pruebas no se agrega una: los escenarios se
+  prueban a mano y queda registrado cómo.
 
 Claude Code no lee skills de otros repositorios automáticamente, así que hay que
 instalarlas en uno de estos dos lugares:
@@ -322,7 +343,11 @@ mkdir -p ~/.claude/skills && ln -s "$PWD"/.claude/skills/jira-* ~/.claude/skills
 ```
 
 Al ser enlaces, un `git pull` o una regla nueva se aplican sin reinstalar. Si ya
-tenías una copia de `jira-context`, borrala antes.
+tenías una copia de `jira-context`, borrala antes. Cuando se suma una skill, como
+`jira-impl` en la 2.1.0, hay que repetir el comando: avisa que las otras ya
+existen y enlaza la que falta.
+
+Instalá las tres juntas: `jira-impl` usa las reglas de `jira-sdd`.
 
 ### Opción B — Skills de un proyecto puntual
 
@@ -350,10 +375,10 @@ git clone --depth 1 https://github.com/mauritorales92/fi-jira-cli.git /tmp/fi-ji
 Cambiá el destino (`~/.claude/skills/`) por la carpeta `.claude/skills/` de un
 proyecto puntual si preferís la Opción B en vez de la personal.
 
-### Reglas de `jira-sdd`
+### Reglas de `jira-sdd` y `jira-impl`
 
 Cómo se escriben los tickets (cuándo pedir confirmación, qué no se puede perder,
-qué color usar para cada estado) está en
+qué color usar para cada estado, quién aprueba, qué cuenta como probado) está en
 [`reglas.md`](.claude/skills/jira-sdd/reglas.md), con versión e historial. Para
 sumar una, pedísela a Claude Code: *"agregá la regla: …"*. La skill revisa que no
 choque con las que ya están, te muestra el texto y, con tu OK, la escribe ahí.

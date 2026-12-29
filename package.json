@@ -1,6 +1,6 @@
 {
   "name": "fi-jira-cli",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "CLI para leer, editar y comentar tickets de Jira Cloud con formato enriquecido, pensado para integrarse con skills de desarrollo.",
   "private": true,
   "license": "UNLICENSED",

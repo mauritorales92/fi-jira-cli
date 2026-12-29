@@ -1,4 +1,11 @@
 import { Command, Option } from 'commander';
+import {
+  collectAttach,
+  countAttachments,
+  previewMedia,
+  readAttachments,
+  uploadAttachments,
+} from '../lib/attachments.js';
 import { isValidIssueKey, normalizeIssueKey } from '../lib/issue-key.js';
 import {
   addComment,
@@ -28,6 +35,7 @@ interface CommentOptions {
   plain?: boolean;
   dryRun?: boolean;
   ifUnchanged?: string;
+  attach?: string[];
 }
 
 export function registerCommentCommand(program: Command): void {
@@ -51,6 +59,11 @@ export function registerCommentCommand(program: Command): void {
       '--if-unchanged <archivo>',
       'con --update: publica solo si el comentario sigue igual al guardado en ese archivo con "get --comment <id>"',
     )
+    .option(
+      '--attach <archivo>',
+      'sube un archivo al ticket y lo embebe en el comentario (repetible)',
+      collectAttach,
+    )
     .addHelpText(
       'after',
       `
@@ -58,8 +71,14 @@ Ejemplos:
   $ fi-jira comment WQM-136 --body "Listo para **revisar**"
   $ fi-jira comment WQM-136 --body-file plan.md --dry-run
   $ fi-jira comment WQM-136 --body-file plan.md --update 10234 --if-unchanged original.md
+  $ fi-jira comment WQM-136 --attach captura.png --body "Probado en QA:
+
+📎 captura.png"
 
 La sintaxis es la misma que en "fi-jira edit --help".
+
+--attach embebe cada archivo donde esté su línea "📎 nombre-del-archivo", o al
+final si no se lo menciona. Con --dry-run no se sube nada.
 
 Exit codes: 0 ok · 2 uso inválido/datos rechazados por Jira · 3 token inválido/expirado · 4 no encontrado/sin permiso · 5 error de red · 6 el comentario cambió (--if-unchanged).`,
     )
@@ -107,11 +126,19 @@ Exit codes: 0 ok · 2 uso inválido/datos rechazados por Jira · 3 token inváli
           if (!body.trim()) {
             throw new InvalidInputError('el comentario no puede estar vacío.');
           }
+          const attachments = readAttachments(options.attach);
+          const detail =
+            attachments.length > 0 ? ` (${countAttachments(attachments)})` : '';
 
           // Agregar no depende de nada que haya en Jira, así que su vista
           // previa funciona incluso sin configurar.
           if (options.dryRun && options.update === undefined) {
-            printPreview(buildDocument(body, options));
+            printPreview(
+              buildDocument(body, {
+                ...options,
+                newMedia: previewMedia(attachments),
+              }),
+            );
             return;
           }
 
@@ -120,17 +147,25 @@ Exit codes: 0 ok · 2 uso inválido/datos rechazados por Jira · 3 token inváli
             const { id } = await addComment(
               settings,
               key,
-              buildDocument(body, options),
+              buildDocument(body, {
+                ...options,
+                newMedia: await uploadAttachments(settings, key, attachments),
+              }),
             );
-            printInfo(`Comentario ${id} agregado a ${key}.`, quiet);
+            printInfo(`Comentario ${id} agregado a ${key}${detail}.`, quiet);
             return;
           }
 
+          // Va antes de subir nada, para no dejar adjuntos sueltos si el
+          // comentario no existe o cambió.
           const current = await getComment(settings, key, options.update);
           assertUnchanged(current.body, expected);
           const doc = buildDocument(body, {
             ...options,
             original: current.body,
+            newMedia: options.dryRun
+              ? previewMedia(attachments)
+              : await uploadAttachments(settings, key, attachments),
           });
           if (options.dryRun) {
             printPreview(doc);
@@ -138,7 +173,7 @@ Exit codes: 0 ok · 2 uso inválido/datos rechazados por Jira · 3 token inváli
           }
           await updateComment(settings, key, options.update, doc);
           printInfo(
-            `Comentario ${options.update} de ${key} actualizado.`,
+            `Comentario ${options.update} de ${key} actualizado${detail}.`,
             quiet,
           );
         } catch (error) {

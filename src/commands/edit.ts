@@ -1,15 +1,18 @@
-import { readFileSync } from 'node:fs';
-import { basename, extname } from 'node:path';
 import { Command, Option } from 'commander';
-import { NewMedia } from '../lib/adf.js';
+import {
+  collectAttach,
+  countAttachments,
+  PendingAttachment,
+  previewMedia,
+  readAttachments,
+  uploadAttachments,
+} from '../lib/attachments.js';
 import { isValidIssueKey, normalizeIssueKey } from '../lib/issue-key.js';
 import {
   editIssue,
   getIssue,
   JiraEditFields,
   resolveJiraSettings,
-  resolveMediaUuid,
-  uploadAttachment,
 } from '../lib/jira-client.js';
 import {
   printError,
@@ -39,26 +42,6 @@ interface EditOptions {
   ifUnchanged?: string;
   replaceAll?: boolean;
   attach?: string[];
-}
-
-const MIME_BY_EXT: Record<string, string> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.svg': 'image/svg+xml',
-  '.pdf': 'application/pdf',
-};
-
-function mimeTypeFor(filename: string): string {
-  return (
-    MIME_BY_EXT[extname(filename).toLowerCase()] ?? 'application/octet-stream'
-  );
-}
-
-function collectAttach(value: string, previous: string[] = []): string[] {
-  return previous.concat([value]);
 }
 
 export function registerEditCommand(program: Command): void {
@@ -161,9 +144,7 @@ Exit codes: 0 ok · 2 uso inválido/datos rechazados por Jira · 3 token inváli
         return;
       }
 
-      const attachPaths = options.attach ?? [];
-
-      if (attachPaths.length > 0 && description === undefined) {
+      if (options.attach && description === undefined) {
         printError(
           '--attach requiere --description: los adjuntos se embeben en la descripción nueva.',
         );
@@ -197,26 +178,14 @@ Exit codes: 0 ok · 2 uso inválido/datos rechazados por Jira · 3 token inváli
         return;
       }
 
-      // Se leen los archivos a subir antes de tocar la red, para fallar rápido
-      // y claro si alguno no existe o no se puede leer.
-      const attachments: {
-        filename: string;
-        data: Buffer;
-        mimeType: string;
-      }[] = [];
-      for (const path of attachPaths) {
-        let data: Buffer;
-        try {
-          data = readFileSync(path);
-        } catch (error) {
-          printError(
-            `no se pudo leer el archivo "${path}": ${error instanceof Error ? error.message : String(error)}`,
-          );
-          process.exitCode = 2;
-          return;
-        }
-        const filename = basename(path);
-        attachments.push({ filename, data, mimeType: mimeTypeFor(filename) });
+      let attachments: PendingAttachment[];
+      try {
+        attachments = readAttachments(options.attach);
+      } catch (error) {
+        if (!(error instanceof InvalidInputError)) throw error;
+        printError(error.message);
+        process.exitCode = 2;
+        return;
       }
 
       const fields: JiraEditFields = {};
@@ -274,10 +243,7 @@ Exit codes: 0 ok · 2 uso inválido/datos rechazados por Jira · 3 token inváli
               buildDocument(description, {
                 ...options,
                 original,
-                newMedia: attachments.map(({ filename }) => ({
-                  uuid: 'vista-previa',
-                  filename,
-                })),
+                newMedia: previewMedia(attachments),
               }),
             );
           }
@@ -290,32 +256,15 @@ Exit codes: 0 ok · 2 uso inválido/datos rechazados por Jira · 3 token inváli
           // no existe o cambió.
           const original = await readOriginal();
 
-          // Se sube cada adjunto y se resuelve su UUID de media para poder
-          // embeberlo; el orden de options.attach se preserva.
-          const newMedia: NewMedia[] = [];
-          for (const attachment of attachments) {
-            const uploaded = await uploadAttachment(
-              settings,
-              key,
-              attachment.filename,
-              attachment.data,
-              attachment.mimeType,
-            );
-            const uuid = await resolveMediaUuid(settings, uploaded.content);
-            newMedia.push({ uuid, filename: attachment.filename });
-          }
-
           fields.description = buildDocument(description, {
             ...options,
             original,
-            newMedia,
+            newMedia: await uploadAttachments(settings, key, attachments),
           });
         }
         await editIssue(settings, key, fields);
         if (attachments.length > 0) {
-          changed.push(
-            `${attachments.length} adjunto${attachments.length > 1 ? 's' : ''}`,
-          );
+          changed.push(countAttachments(attachments));
         }
         printInfo(`${key} actualizado (${changed.join(', ')}).`, quiet);
       } catch (error) {

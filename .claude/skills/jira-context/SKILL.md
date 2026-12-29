@@ -5,7 +5,8 @@ description: Obtiene el contexto de un ticket de Jira Cloud (resumen, descripci�
   patrón PROYECTO-123 (ej. WQM-136, PROJ-42) en una tarea de desarrollo. Usar
   al principio de la tarea, antes de ponerse a programar, para tener los
   requisitos/criterios de aceptación como contexto. Solo lee - para editar,
-  comentar o especificar un ticket, usar jira-sdd.
+  comentar o especificar un ticket, usar jira-sdd; para implementar uno que ya
+  tiene plan, jira-impl.
 ---
 
 # Contexto de un ticket de Jira
@@ -28,6 +29,10 @@ Cuando el usuario mencione una key de Jira (patrón `[A-Z][A-Z0-9]+-\d+`, ej.
 Si la descripción remite a una conversación ("según lo charlado", "ver
 comentarios"), o el ticket ya tiene un plan de `jira-sdd`, sumá los comentarios
 con `fi-jira get <KEY> --comments`.
+
+Si el ticket tiene una spec (la descripción empieza con `# Especificación`) y el
+usuario pidió implementarlo, no arranques por tu cuenta: seguí con la skill
+`jira-impl`, que comprueba que esté aprobada.
 
 Esta skill no escribe en Jira. Para editar el ticket, comentarlo o armar su
 spec, plan y tareas, usá la skill `jira-sdd`, que tiene las reglas para hacerlo.

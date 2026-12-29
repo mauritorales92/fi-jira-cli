@@ -1,5 +1,7 @@
 # Especificación: [nombre corto de lo que se pide]
 
+**Estado:** {status:neutral:Borrador}
+
 > [!INFO]
 > [Qué se necesita, para quién y por qué, en una o dos frases.]
 
@@ -15,8 +17,8 @@
 
 | Escenario | Dado | Cuando | Entonces |
 |---|---|---|---|
-| 1 | [situación inicial] | [acción] | [resultado] |
-| 2 | [situación inicial] | [acción] | [resultado] |
+| H1.1 | [situación inicial] | [acción] | [resultado] |
+| H1.2 | [situación inicial] | [acción] | [resultado] |
 
 ### H2. [Título] (P2)
 

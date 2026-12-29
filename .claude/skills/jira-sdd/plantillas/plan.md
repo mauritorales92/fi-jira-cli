@@ -10,7 +10,8 @@
 | Repositorio | [nombre] |
 | Tecnología | [lenguaje, framework y versiones que importan] |
 | Datos | [base, tablas o servicios involucrados] |
-| Pruebas | [cómo se prueba en este repo] |
+| Convenciones | [de dónde salen: `CLAUDE.md`, linter, archivos parecidos; y las que afectan este cambio] |
+| Suite de pruebas | [comando exacto, o "no tiene"] |
 
 ## Verificación contra las reglas del proyecto
 
@@ -24,6 +25,14 @@
 | Archivo | Cambio |
 |---|---|
 | `[ruta/real.ts]` | [qué se agrega o modifica] |
+
+## Pruebas
+
+| Escenario | Tipo | Cómo se prueba |
+|---|---|---|
+| H1.1 | Automática | `[ruta/real.test.ts]` |
+| H1.2 | Manual | [entorno, pasos y resultado esperado] |
+| Límite: [caso] | [Automática o Manual] | [igual que arriba] |
 
 ## Riesgos
 
@@ -48,11 +57,12 @@
 
 **Listo cuando:** [comprobación de la historia]
 
-- [ ] T004 [P] [H2] [descripción con la ruta]
+- [ ] T004 [P] [H2] [implementación, con la ruta]
+- [ ] T005 [H2] [si no hay suite: probar H2.1 y H2.2 como dice Pruebas]
 
 ### Fase final. Cierre
 
-- [ ] T005 [documentación, limpieza, verificación completa]
+- [ ] T006 [documentación, limpieza]
 
 ## Dependencias
 

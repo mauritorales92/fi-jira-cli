@@ -393,7 +393,7 @@ export async function resolveMediaUuid(
       response.status,
       'No se pudo resolver el identificador de media del adjunto ' +
         '(Jira no devolvió el redirect esperado). El adjunto se subió igual, ' +
-        'pero no se pudo embeber en la descripción.',
+        'pero no se pudo embeber en el texto.',
     );
   }
 

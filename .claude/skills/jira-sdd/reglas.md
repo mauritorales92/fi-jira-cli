@@ -1,9 +1,10 @@
 # Reglas para escribir en Jira
 
-**Versión 1.0.0** · Última modificación: 2026-12-29
+**Versión 1.1.0** · Última modificación: 2026-12-29
 
-Valen para todo lo que se publica en un ticket: specs, planes, comentarios y
-ediciones sueltas. Si una plantilla o la skill dicen otra cosa, gana esta hoja.
+Valen para todo lo que se publica en un ticket: specs, planes, resultados de
+pruebas, comentarios y ediciones sueltas, sea con `jira-sdd` o con `jira-impl`.
+Si una plantilla o la skill dicen otra cosa, gana esta hoja.
 El usuario puede hacer una excepción puntual; si se repite, conviene cambiar la
 regla.
 
@@ -68,12 +69,51 @@ El formato está para encontrar las cosas rápido, no para decorar.
   | `{status:green:Listo}` | Terminado y comprobado |
   | `{status:red:Bloqueado}` | No puede avanzar |
   | `{status:green:Cumple}`, `{status:red:No cumple}` | Solo en la verificación de un plan |
+  | `{status:neutral:Borrador}`, `{status:blue:Aprobado}`, `{status:green:Implementado}` | Solo en la línea **Estado** de una spec (R4) |
+  | `{status:green:Pasa}`, `{status:red:Falla}`, `{status:yellow:Sin probar}` | Solo en resultados de pruebas (R5) |
 
 - **Negrita** para la palabra clave de una línea, no para frases enteras.
 - **`Código`** para comandos, archivos, campos y valores literales.
 - Sin emojis decorativos.
 
 **Por qué:** si todos los tickets se ven igual, se sabe dónde mirar.
+
+## R4. Solo una persona aprueba
+
+La spec lleva una línea **Estado** debajo del título. Vale para la spec y su
+plan, y nada se implementa sin que diga Aprobado.
+
+| Estado | Significa | Quién lo pone |
+|---|---|---|
+| `{status:neutral:Borrador}` | Escrita, falta que alguien la relea | Claude, al publicarla |
+| `{status:blue:Aprobado}` | Una persona la leyó y autorizó implementarla | Una persona, en Jira o pidiéndoselo a Claude con todas las letras |
+| `{status:green:Implementado}` | El código está y las pruebas pasan | Claude, con el OK del usuario |
+
+- El OK para publicar no es una aprobación. "Implementá", "dale" o "seguí"
+  tampoco: tiene que decir que la spec está aprobada.
+- Claude no propone aprobar ni lo da por hecho. Recuerda que falta y espera.
+- Cambiar la spec, o el diseño, las pruebas o las tareas del plan, la devuelve a
+  Borrador. Marcar tareas como hechas no.
+- Una spec sin línea **Estado** está en Borrador.
+
+**Por qué:** es el único momento en que alguien revisa qué se va a construir
+antes de que exista el código. Va en la descripción porque un comentario ajeno
+normalmente no se puede editar.
+
+## R5. Probado es lo que se ejecutó
+
+Un resultado se publica solo si la prueba se corrió de verdad.
+
+- Cada resultado dice cómo se obtuvo: el comando, o los pasos y quién los hizo.
+- Lo que no se pudo probar va como `{status:yellow:Sin probar}`, con el motivo.
+  Leer el código y ver que "debería andar" es sin probar.
+- Una falla se publica como falla. No se omite ni se suaviza.
+- Ni textos ni capturas llevan datos de clientes, números de tarjeta o
+  documento, tokens, credenciales ni direcciones internas. Usar datos de prueba,
+  o taparlos antes de subir la captura.
+
+**Por qué:** con ese comentario alguien decide si sale a producción, y el ticket
+lo ve más gente que la que ve el código.
 
 ## Cómo cambian estas reglas
 
@@ -88,4 +128,5 @@ Los números no se reutilizan. La versión sube así:
 
 | Versión | Fecha | Cambio |
 |---|---|---|
+| 1.1.0 | 2026-12-29 | R4 (aprobación) y R5 (pruebas), con sus estados en R3 |
 | 1.0.0 | 2026-12-29 | Reglas iniciales: R1, R2 y R3 |
